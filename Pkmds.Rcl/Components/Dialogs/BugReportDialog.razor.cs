@@ -3,6 +3,8 @@ namespace Pkmds.Rcl.Components.Dialogs;
 public partial class BugReportDialog
 {
     private const int MinPrimaryLength = 20;
+    private const int MaxCrashMessageLength = 4_000;
+    private const int MaxCrashStackLength = 16_000;
     private const string SaveSourceEmulator = "Emulator export";
     private const string SaveSourceCartridge = "Physical cartridge dump";
     private const string SaveSourceDownload = "Downloaded file";
@@ -10,7 +12,7 @@ public partial class BugReportDialog
 
     // Match the Azure Function's MaxSaveFileSizeBytes so we reject oversized attachments up front
     // instead of silently filing an issue whose save never uploads.
-    private const long MaxAttachmentBytes = 8 * 1024 * 1024;
+    private const int MaxAttachmentBytes = 8 * 1024 * 1024;
 
     private static readonly EmailAddressAttribute EmailValidator = new();
 
@@ -22,12 +24,14 @@ public partial class BugReportDialog
     private string steps = string.Empty;
     private string expected = string.Empty;
     private string reportedSaveSource = string.Empty;
+    private string reportedModifiedRom = string.Empty;
 
     // Feature / Feedback field.
     private string details = string.Empty;
 
     private bool contactOptIn;
     private string contactEmail = string.Empty;
+    private bool isReadingAttachment;
     private bool isSubmitting;
     private string? submitError;
 
@@ -41,8 +45,9 @@ public partial class BugReportDialog
 
     // Save attachment only makes sense for bug reports; feature/feedback don't need a save.
     private bool ShowSaveAttach => CapturedException is not null || category == BugReportCategory.Bug;
+    private bool CanAttachOriginal => AppState.OriginalSaveFileBytes is { Length: > 0 };
 
-    private string PrimaryText => category == BugReportCategory.Bug ? actual : details;
+    private string PrimaryText => (category == BugReportCategory.Bug ? actual : details) ?? string.Empty;
 
     // No crash short-circuit: the crash path pre-fills `actual` with a template well over the
     // minimum, so crash reports start valid — but if the user clears it, Submit must disable
@@ -81,7 +86,7 @@ public partial class BugReportDialog
 
     protected override void OnInitialized()
     {
-        if (CapturedException is null)
+        if (CapturedException is not { } exception)
         {
             return;
         }
@@ -89,50 +94,53 @@ public partial class BugReportDialog
         // Crashes are always bugs, and the structured split doesn't fit a stack dump — route
         // the pre-filled details through the single "actual" field.
         category = BugReportCategory.Bug;
+        var message = LimitCrashDetail(ReadOptionalText(() => exception.Message, "exception message"), MaxCrashMessageLength);
+        var stack = LimitCrashDetail(ReadOptionalText(() => exception.StackTrace, "stack trace"), MaxCrashStackLength);
         actual =
             (string.IsNullOrWhiteSpace(ErrorContext) ? string.Empty : $"Area: {ErrorContext}\n\n") +
-            $"[Crash] {CapturedException.GetType().Name}: {CapturedException.Message}" +
-            $"\n\nStack trace:\n{CapturedException.StackTrace}" +
+            $"[Crash] {exception.GetType().Name}: {message}" +
+            $"\n\nStack trace:\n{stack}" +
             "\n\n--- Additional details ---\nPlease describe what you were doing when this crash occurred:\n\n";
     }
 
     private async Task OnUploadFileChangedAsync()
     {
-        if (uploadedFile is null)
+        if (uploadedFile is not { } file)
         {
             return;
         }
 
         submitError = null;
-
-        if (uploadedFile.Size > MaxAttachmentBytes)
-        {
-            submitError = "That file is larger than the 8 MB attachment limit and can't be attached.";
-            uploadedFile = null;
-            uploadedBytes = null;
-            uploadedFileName = null;
-            return;
-        }
+        // Choosing a manual file replaces the original attachment choice, even if reading fails.
+        attachSaveFile = false;
+        isReadingAttachment = true;
 
         try
         {
+            if (file.Size > MaxAttachmentBytes)
+            {
+                submitError = "That file is larger than 8 MB. You can still submit without an attachment.";
+                ClearUploadedFile();
+                return;
+            }
+
             // Read the bytes immediately — IBrowserFile is only valid while the picker is mounted,
             // and any later re-render can invalidate the handle.
-            await using var stream = uploadedFile.OpenReadStream(MaxAttachmentBytes);
+            await using var stream = file.OpenReadStream(MaxAttachmentBytes);
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             uploadedBytes = ms.ToArray();
-            uploadedFileName = uploadedFile.Name;
-            // A manual attachment supersedes the current-save toggle.
-            attachSaveFile = false;
+            uploadedFileName = file.Name;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Failed to read manually-attached bug report file");
-            submitError = "Couldn't read that file. Please try attaching it again.";
-            uploadedFile = null;
-            uploadedBytes = null;
-            uploadedFileName = null;
+            Logger.LogDebug("Could not read the report attachment ({ExceptionType})", ex.GetType().Name);
+            submitError = "Couldn't read that file. You can try attaching it again or submit without it.";
+            ClearUploadedFile();
+        }
+        finally
+        {
+            isReadingAttachment = false;
         }
     }
 
@@ -169,6 +177,11 @@ public partial class BugReportDialog
 
     private async Task Submit()
     {
+        if (isSubmitting || isReadingAttachment)
+        {
+            return;
+        }
+
         if (!IsPrimaryValid)
         {
             submitError = $"Please provide at least {MinPrimaryLength} characters of detail.";
@@ -193,20 +206,23 @@ public partial class BugReportDialog
             string? saveRevision = null;
             string? saveFileSource = null;
             string? saveFileType = null;
+            string? attachmentWarning = null;
+            SaveReportDiagnostics? saveDiagnostics = null;
 
             // Save diagnostics + attachment only apply to bug reports (and crashes).
             if (ShowSaveAttach && AppState.SaveFile is { } sf)
             {
-                saveGameName = SaveFileNameDisplay.FriendlyGameName(sf.Version);
-                saveRevision = (sf as ISaveFileRevision)?.SaveRevisionString;
+                saveGameName = ReadOptionalText(() => SaveFileNameDisplay.FriendlyGameName(sf.Version), "game name");
+                saveRevision = ReadOptionalText(() => (sf as ISaveFileRevision)?.SaveRevisionString, "save revision");
                 // Always populate source/type diagnostics — triagers need to know whether a Gen
                 // 1 save came from a VC dump or a physical cartridge even when the user opts
                 // out of attaching the save bytes, since legality rules diverge between them.
-                saveFileSource = SaveSourceDetector.Detect(
+                saveFileSource = ReadOptionalText(() => SaveSourceDetector.Detect(
                     sf,
                     AppState.SaveFileName,
-                    AppState.SaveArchiveContext?.IsManicEmu == true);
+                    AppState.SaveArchiveContext?.IsManicEmu == true), "save source");
                 saveFileType = sf.GetType().Name;
+                saveDiagnostics = CollectSaveDiagnostics(sf);
             }
 
             // A manually-attached file takes precedence; it covers the load-failure case where no
@@ -218,53 +234,24 @@ public partial class BugReportDialog
                 saveBytes = uploadedBytes;
                 saveFileName = uploadedFileName ?? "save.bin";
             }
-            else if (ShowSaveAttach && attachSaveFile && AppState.OriginalSaveFileBytes is { Length: > 0 } originalBytes)
+            else if (ShowSaveAttach && attachSaveFile)
             {
-                // Preserve the exact upload for diagnostics. Serializing the parsed object can
-                // contaminate the evidence when format detection itself is the bug: issue #1127's
-                // White 2 input was misdetected as HGSS, then the old report path wrote HGSS
-                // checksums into the attached copy.
-                saveBytes = originalBytes;
-                saveFileName = AppState.SaveFileName ?? "save.bin";
-            }
-            else if (ShowSaveAttach && attachSaveFile && AppState.SaveFile is { } currentSave)
-            {
-                currentSave.PrepareForExport();
-                var rawBytes = currentSave.Write().ToArray();
-                // Preserve any ZIP wrapper captured during load. Without this the submitted
-                // bytes are the bare inner save and archive round-trip bugs become impossible
-                // to diagnose (issues #750 and #1131-#1133).
-                //
-                // RebuildZip can throw (InvalidDataException on oversized non-save entries,
-                // corrupt archives, etc.). Getting the report through matters more than the
-                // wrapper, so on failure we fall back to the bare save — the submission
-                // itself must not be blocked by an attach-side issue.
-                if (AppState.SaveArchiveContext is { } ctx)
+                // Never re-export a potentially broken save from the reporting path. Keep the
+                // original evidence (including wrappers) intact, or send the report without a file.
+                if (AppState.OriginalSaveFileBytes is { Length: > 0 and <= MaxAttachmentBytes } originalBytes)
                 {
-                    try
-                    {
-                        saveBytes = SaveArchiveHelper.RebuildZip(ctx, rawBytes);
-                        saveFileName = ctx.IsManicEmu
-                            ? ManicEmuSaveHelper.GetExportFileName(AppState.SaveFileName).ExportName
-                            : AppState.SaveFileName ?? "save.zip";
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogWarning(ex, "Failed to rebuild save ZIP for bug report attachment; falling back to bare save");
-                        saveBytes = rawBytes;
-                        saveFileName = GetBareSaveFileName(AppState.SaveFileName, currentSave.Extension);
-                    }
+                    saveBytes = originalBytes;
+                    saveFileName = AppState.SaveFileName ?? "save.bin";
                 }
                 else
                 {
-                    saveBytes = rawBytes;
-                    saveFileName = AppState.SaveFileName ?? "save.bin";
+                    attachmentWarning = "Your original save was not attached. It was unavailable or larger than 8 MB.";
                 }
             }
 
-            var userAgent = await JSRuntime.InvokeAsync<string>("eval", "navigator.userAgent");
             var isBug = category == BugReportCategory.Bug;
-            var request = new BugReportRequest(category, AppVersion, userAgent,
+            // The endpoint can use the HTTP User-Agent header without depending on browser JS.
+            var request = new BugReportRequest(category, AppVersion, string.Empty,
                 ContactOptIn: contactOptIn,
                 ContactEmail: contactOptIn ? contactEmail.Trim() : null,
                 Actual: isBug ? actual : null,
@@ -275,17 +262,28 @@ public partial class BugReportDialog
                 PkhexVersion: IAppState.PkhexVersion,
                 SaveFileBytes: saveBytes, SaveFileName: saveFileName, SaveGameName: saveGameName,
                 SaveRevision: saveRevision, SaveFileSource: saveFileSource,
-                SaveFileType: saveFileType, CapturedException: CapturedException);
+                SaveFileType: saveFileType, CapturedException: CapturedException,
+                ReportedModifiedRom: isBug ? reportedModifiedRom : null, SaveDiagnostics: saveDiagnostics);
             var result = await BugReportService.SubmitBugReportAsync(request);
 
             if (result.Success)
             {
+                if (attachmentWarning is not null)
+                {
+                    result = result with { WarningMessage = $"{result.WarningMessage ?? "The report was created."} {attachmentWarning}" };
+                }
+
                 MudDialog.Close(DialogResult.Ok(result));
             }
             else
             {
                 submitError = result.ErrorMessage ?? "Submission failed. Please try again.";
             }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug("Report submission did not complete ({ExceptionType})", ex.GetType().Name);
+            submitError = "Couldn't confirm that the report was submitted. Your report is still here. Check GitHub before trying again.";
         }
         finally
         {
@@ -294,11 +292,56 @@ public partial class BugReportDialog
         }
     }
 
-    private static string GetBareSaveFileName(string? originalName, string extension)
+    private SaveReportDiagnostics? CollectSaveDiagnostics(SaveFile currentSave)
     {
-        var stem = string.IsNullOrWhiteSpace(originalName)
-            ? "save"
-            : Path.GetFileNameWithoutExtension(originalName);
-        return $"{stem}{extension}";
+        var original = AppState.OriginalSaveFileBytes;
+        if (original is { Length: > 0 })
+        {
+            try
+            {
+                // Parse a copy so diagnostics cannot change either the loaded save or the private attachment.
+                if (SaveFileLoader.TryLoad((byte[])original.Clone(), AppState.SaveFileName, out var originalSave, out _))
+                {
+                    return SaveReportDiagnostics.Capture(originalSave, fromOriginalUpload: true, original.Length);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug("Could not inspect the original save for bug report diagnostics ({ExceptionType})",
+                    ex.GetType().Name);
+            }
+        }
+
+        try
+        {
+            return SaveReportDiagnostics.Capture(currentSave, fromOriginalUpload: false, original?.Length);
+        }
+        catch (Exception ex)
+        {
+            // Missing diagnostics must not prevent a broken save from being reported.
+            Logger.LogDebug("Could not inspect the loaded save for bug report diagnostics ({ExceptionType})",
+                ex.GetType().Name);
+            return null;
+        }
     }
+
+    private string? ReadOptionalText(Func<string?> read, string field)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug("Could not read {Field} for the report ({ExceptionType})", field, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private static string LimitCrashDetail(string? text, int limit) => text switch
+    {
+        null or "" => "(Unavailable)",
+        _ when text.Length > limit => $"{text[..limit]}\n[Truncated]",
+        _ => text,
+    };
 }

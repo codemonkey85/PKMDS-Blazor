@@ -59,7 +59,7 @@
                               Lines="3"
                               Required
                               Placeholder="Describe what went wrong. Include the game title and any specific Pokémon or field involved."
-                              HelperText="@($"Minimum {MinPrimaryLength} characters. {actual.Length} entered.")"
+                              HelperText="@($"Minimum {MinPrimaryLength} characters. {PrimaryText.Length} entered.")"
                               Validation="@PrimaryValidation"
                               Variant="@Variant.Outlined"/>
                 <MudTextField @bind-Value="@steps"
@@ -93,9 +93,23 @@
                               Placeholder="@(category == BugReportCategory.Feature
                                               ? "What would you like the app to do, and why would it help?"
                                               : "Tell us what's on your mind.")"
-                              HelperText="@($"Minimum {MinPrimaryLength} characters. {details.Length} entered.")"
+                              HelperText="@($"Minimum {MinPrimaryLength} characters. {PrimaryText.Length} entered.")"
                               Validation="@PrimaryValidation"
                               Variant="@Variant.Outlined"/>
+            }
+
+            @if (ShowSaveAttach)
+            {
+                <MudSelect T="string"
+                           @bind-Value="@reportedModifiedRom"
+                           Label="Was this game a ROM hack or randomized? (optional)"
+                           HelperText="If yes, include the hack or randomizer name in your report if known."
+                           Clearable="true"
+                           Variant="@Variant.Outlined">
+                    <MudSelectItem Value="@("yes")">Yes</MudSelectItem>
+                    <MudSelectItem Value="@("no")">No</MudSelectItem>
+                    <MudSelectItem Value="@("unsure")">Not sure</MudSelectItem>
+                </MudSelect>
             }
 
             <MudSwitch @bind-Value="@contactOptIn"
@@ -122,7 +136,7 @@
             {
                 <MudSwitch @bind-Value="@attachSaveFile"
                            Label="Attach original uploaded save file"
-                           Disabled="@(!HasSaveFile || uploadedBytes is not null)"
+                           Disabled="@(!CanAttachOriginal || uploadedBytes is not null)"
                            Color="@Color.Primary"/>
                 <MudFileUpload T="IBrowserFile"
                                Accept=".sav,.dsv,.bin,.dat,.srm,.3ds.sav,.3ds.save"
@@ -131,6 +145,7 @@
                     <CustomContent>
                         <MudButton Variant="@Variant.Outlined"
                                    StartIcon="@Icons.Material.Filled.AttachFile"
+                                   Disabled="@(isSubmitting || isReadingAttachment)"
                                    OnClick="@context.OpenFilePickerAsync">
                             Attach a save file manually
                         </MudButton>
@@ -168,6 +183,8 @@
             {
                 <MudText Typo="@Typo.caption"
                          Color="@Color.Secondary">
+                    Public save diagnostics include file size, checksum status, and counts of unusual
+                    values, not the save filename or individual Pokémon data.
                     Save-file attachments are private and available only to designated maintainers.
                     They are deleted when the issue closes or after 30 days, whichever comes first.
                 </MudText>
@@ -184,7 +201,7 @@
         <MudButton OnClick="@Submit"
                    Color="@Color.Primary"
                    Variant="@Variant.Filled"
-                   Disabled="@(isSubmitting || !IsFormValid)">
+                   Disabled="@(isSubmitting || isReadingAttachment || !IsFormValid)">
             @if (isSubmitting)
             {
                 <MudProgressCircular Size="@Size.Small"

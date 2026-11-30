@@ -64,6 +64,19 @@ public class AppServiceTests
         result.Should().Contain("↓");
     }
 
+    [Theory]
+    [InlineData(Nature.Random)]
+    [InlineData((Nature)26)]
+    [InlineData((Nature)255)]
+    public void InvalidStoredNature_ShowsItsValueWithoutStatModifiers(Nature nature)
+    {
+        var appState = new TestAppState();
+        var appService = new AppService(appState, new TestRefreshService(), new LegalizationService(appState));
+
+        appService.GetStatModifierString(nature).Should().BeEmpty();
+        GameInfoUtilities.GetNatureName(nature).Should().Be($"Unknown nature ({(byte)nature})");
+    }
+
     [Fact]
     public void ClearSelection_ResetsAllSelections()
     {

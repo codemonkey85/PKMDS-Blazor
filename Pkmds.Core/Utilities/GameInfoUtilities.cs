@@ -96,7 +96,9 @@ public static class GameInfoUtilities
     /// Display name of a nature in the current game's language.
     /// </summary>
     public static string GetNatureName(Nature nature) =>
-        GameInfo.FilteredSources.Natures.FirstOrDefault(n => n.Value == (int)nature)?.Text ?? nature.ToString();
+        nature >= Nature.Random
+            ? $"Unknown nature ({(byte)nature})"
+            : GameInfo.FilteredSources.Natures.FirstOrDefault(n => n.Value == (int)nature)?.Text ?? nature.ToString();
 
     /// <summary>
     /// Looks up a move ID from a move name in PKHeX's movelist, treating non-alphanumeric

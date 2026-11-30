@@ -30,6 +30,7 @@ public class TabErrorBoundaryTests
             dialog.Instance.ErrorContext.Should().Be("Encounter DB");
             dialog.Instance.HasSaveFile.Should().BeTrue();
             dialog.Markup.Should().Contain("Expected encounter search failure");
+            dialog.Markup.Should().Contain("Was this game a ROM hack or randomized?");
         });
         reports.Submissions.Should().Be(0, "opening a report must allow review before submission");
         cut.Markup.Should().Contain("Your save is still loaded");
@@ -39,14 +40,60 @@ public class TabErrorBoundaryTests
         reports.Submissions.Should().Be(0);
     }
 
+    [Fact]
+    public async Task CrashReport_UsesOriginalSaveDiagnosticsWithoutAttachingIt()
+    {
+        var save = BlankSaveFile.Get(GameVersion.B2, "TEST", LanguageID.English);
+        var originalBytes = save.Write().ToArray();
+        save.SetBoxSlotAtIndex(new PK5 { Species = (ushort)Species.Riolu, Nature = (Nature)26 }, 0, 0);
+        var state = new TestAppState
+        {
+            SaveFile = save,
+            OriginalSaveFileBytes = originalBytes,
+            SaveFileName = "black2.sav",
+        };
+        var refresh = new TestRefreshService();
+        var service = new AppService(state, refresh, new LegalizationService(state));
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, service);
+        var reports = new RecordingReportService();
+        ctx.Services.AddSingleton<IBugReportService>(reports);
+        ctx.Render<MudPopoverProvider>();
+        var provider = ctx.Render<MudDialogProvider>();
+        RenderFragment content = _ => throw new InvalidOperationException("Expected editor failure");
+        var cut = ctx.Render<TabErrorBoundary>(parameters => parameters
+            .Add(component => component.TabName, "Party / Box")
+            .Add(component => component.ChildContent, content));
+
+        var reportButton = cut.FindComponents<MudButton>().Single(c => c.Markup.Contains("Report this error"));
+        var reportTask = cut.InvokeAsync(() => reportButton.Instance.OnClick.InvokeAsync());
+        var dialog = provider.WaitForComponent<BugReportDialog>();
+        var romSelect = dialog.FindComponent<MudSelect<string>>();
+        await dialog.InvokeAsync(() => romSelect.Instance.ValueChanged.InvokeAsync("yes"));
+        provider.FindAll("button").Single(element => element.TextContent.Trim() == "Submit Report").Click();
+        await reportTask;
+
+        reports.LastRequest.Should().NotBeNull();
+        var request = reports.LastRequest!;
+        request.ReportedModifiedRom.Should().Be("yes");
+        request.SaveDiagnostics.Should().Be(new SaveReportDiagnostics(
+            FromOriginalUpload: true, OriginalByteCount: originalBytes.Length, ChecksumsValid: true,
+            HasHeader: false, HasFooter: false, PartyCount: 0, InvalidNatureSlots: 0,
+            OutOfRangeIdSlots: 0, UnreadableSlots: 0));
+        request.SaveFileBytes.Should().BeNull();
+        request.SaveFileName.Should().BeNull();
+        save.GetBoxSlotAtIndex(0, 0).Nature.Should().Be((Nature)26);
+    }
+
     private sealed class RecordingReportService : IBugReportService
     {
         public int Submissions { get; private set; }
+        public BugReportRequest? LastRequest { get; private set; }
 
         public Task<BugReportResult> SubmitBugReportAsync(BugReportRequest request,
             CancellationToken cancellationToken = default)
         {
             Submissions++;
+            LastRequest = request;
             return Task.FromResult(new BugReportResult(true, "https://example.invalid/issues/1"));
         }
     }

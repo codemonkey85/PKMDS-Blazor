@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Pkmds.Functions.Functions;
 
 public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobService, ILogger<SubmitBugReport> logger)
@@ -34,7 +36,7 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
         var category = form["category"].ToString().Trim();
         var appVersion = form["appVersion"].ToString().Trim();
         var pkhexVersion = form["pkhexVersion"].ToString().Trim();
-        var userAgent = form["userAgent"].ToString().Trim();
+        var userAgent = FirstNonEmpty(form["userAgent"].ToString().Trim(), req.Headers.UserAgent.ToString().Trim(), "Unavailable");
         // Bug-category structured fields.
         var actual = form["actual"].ToString().Trim();
         var steps = form["steps"].ToString().Trim();
@@ -49,11 +51,13 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
             form["saveFileName"].ToString().Trim()));
         var saveFileSource = form["saveFileSource"].ToString().Trim();
         var saveFileType = form["saveFileType"].ToString().Trim();
+        var isBug = category.Equals("Bug", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(category);
+        var extraSaveDiagnostics = isBug ? FormatExtraSaveDiagnostics(form) : string.Empty;
 
         // The primary text is the bug's "what happened" or the feature/feedback details, depending
         // on category. Older clients (pre-structured) sent a single "description" field — fall back
         // to it so the endpoint stays backward compatible.
-        var primaryText = category.Equals("Bug", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(category)
+        var primaryText = isBug
             ? FirstNonEmpty(actual, form["description"].ToString().Trim())
             : details;
 
@@ -86,7 +90,8 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
         if (!string.IsNullOrWhiteSpace(saveGameName) ||
             !string.IsNullOrWhiteSpace(saveFileExtension) ||
             !string.IsNullOrWhiteSpace(saveFileSource) ||
-            !string.IsNullOrWhiteSpace(saveFileType))
+            !string.IsNullOrWhiteSpace(saveFileType) ||
+            extraSaveDiagnostics.Length > 0)
         {
             saveFileSection.Append("\n\n## Save File\n");
             if (!string.IsNullOrWhiteSpace(saveFileExtension))
@@ -113,6 +118,8 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
             {
                 saveFileSection.Append($"\n- **PKHeX type:** `{saveFileType}`");
             }
+
+            saveFileSection.Append(extraSaveDiagnostics);
         }
 
         var detailsSection = new StringBuilder();
@@ -257,4 +264,58 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
         "Other or not sure" => source,
         _ => string.Empty,
     };
+
+    private static string FormatExtraSaveDiagnostics(IFormCollection form)
+    {
+        var section = new StringBuilder();
+        var reportedModifiedRom = form["reportedModifiedRom"].ToString() switch
+        {
+            "yes" => "Yes",
+            "no" => "No",
+            "unsure" => "Not sure",
+            _ => null,
+        };
+        if (reportedModifiedRom is not null)
+        {
+            section.Append($"\n- **ROM hack or randomizer (reporter):** {reportedModifiedRom}");
+        }
+
+        // A source is required to interpret these fields (and is absent on older clients).
+        if (!bool.TryParse(form["saveDiagnosticOriginal"], out var fromOriginal))
+        {
+            return section.ToString();
+        }
+
+        section.Append($"\n- **Diagnostics from:** {(fromOriginal ? "Original uploaded file" : "Loaded save in memory")}");
+        AppendCount("saveDiagnosticOriginalBytes", "Original file size", " bytes");
+        AppendFlag("saveDiagnosticChecksumsValid", "Save checksums", "Passed", "Failed", unavailable: "Unavailable");
+        AppendFlag("saveDiagnosticHasHeader", "Recognized save header", "Yes", "No");
+        AppendFlag("saveDiagnosticHasFooter", "Recognized save footer", "Yes", "No");
+        AppendCount("saveDiagnosticPartyCount", "Reported party count", minimum: int.MinValue);
+        AppendCount("saveDiagnosticInvalidNatureSlots", "Slots with out-of-range nature or stat alignment");
+        AppendCount("saveDiagnosticOutOfRangeIdSlots", "Slots with out-of-range species, item, ability, or move IDs");
+        AppendCount("saveDiagnosticUnreadableSlots", "Unreadable slots");
+        return section.ToString();
+
+        void AppendCount(string field, string label, string suffix = "", int minimum = 0)
+        {
+            if (int.TryParse(form[field], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) &&
+                value >= minimum)
+            {
+                section.Append($"\n- **{label}:** {value.ToString(CultureInfo.InvariantCulture)}{suffix}");
+            }
+        }
+
+        void AppendFlag(string field, string label, string yes, string no, string? unavailable = null)
+        {
+            if (bool.TryParse(form[field], out var value))
+            {
+                section.Append($"\n- **{label}:** {(value ? yes : no)}");
+            }
+            else if (unavailable is not null)
+            {
+                section.Append($"\n- **{label}:** {unavailable}");
+            }
+        }
+    }
 }
