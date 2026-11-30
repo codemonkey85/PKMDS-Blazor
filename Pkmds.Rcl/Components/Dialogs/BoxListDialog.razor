@@ -37,7 +37,9 @@
                                 @if (visibleBoxes.Contains(boxIndex))
                                 {
                                     <BoxGrid BoxNumber="@boxIndex"
-                                             IsBoxOverview="true"/>
+                                             IsBoxOverview="true"
+                                             OverviewSelectedSlot="@(selection is { } current && current.Box == boxIndex ? current.Slot : null)"
+                                             OnOverviewSlotSelected="@SelectSlot"/>
                                 }
                                 else
                                 {
@@ -56,6 +58,12 @@
                    Variant="@Variant.Filled"
                    Color="@Color.Default">
             Close
+        </MudButton>
+        <MudButton OnClick="@OpenInEditorAsync"
+                   Disabled="@(GetSelectedPokemon(selection) is not { Species: > 0 })"
+                   Variant="@Variant.Filled"
+                   Color="@Color.Primary">
+            Open in Editor
         </MudButton>
     </DialogActions>
 </MudDialog>

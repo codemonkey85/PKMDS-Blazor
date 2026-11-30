@@ -3,6 +3,7 @@ namespace Pkmds.Rcl.Components.Dialogs;
 public partial class BoxListDialog : RefreshAwareComponent, IAsyncDisposable
 {
     private HashSet<int> visibleBoxes = [];
+    private (SaveFile Save, int Box, int Slot)? selection;
     private ElementReference boxList;
     private DotNetObjectReference<BoxListDialog>? callback;
     private IJSObjectReference? module;
@@ -18,6 +19,21 @@ public partial class BoxListDialog : RefreshAwareComponent, IAsyncDisposable
     private ILogger<BoxListDialog> Logger { get; set; } = null!;
 
     protected override RefreshEvents SubscribeTo => RefreshEvents.AppState | RefreshEvents.BoxState;
+
+    protected override void OnInitialized()
+    {
+        // A move or swap may put a different Pokémon in the selected slot.
+        RefreshService.OnBoxStateChanged += ClearSelection;
+        base.OnInitialized();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            RefreshService.OnBoxStateChanged -= ClearSelection;
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -115,6 +131,35 @@ public partial class BoxListDialog : RefreshAwareComponent, IAsyncDisposable
         {
             Snackbar.Add("Locked or team slots prevent swapping these boxes.", Severity.Warning);
         }
+    }
+
+    private void SelectSlot((int Box, int Slot) slot) => selection = AppState.SaveFile is { } save
+        ? (save, slot.Box, slot.Slot)
+        : null;
+
+    private void ClearSelection() => selection = null;
+
+    private PKM? GetSelectedPokemon((SaveFile Save, int Box, int Slot)? selected) =>
+        selected is { } slot && ReferenceEquals(slot.Save, AppState.SaveFile)
+                             && (uint)slot.Box < (uint)slot.Save.BoxCount
+                             && (uint)slot.Slot < (uint)slot.Save.BoxSlotCount
+            ? slot.Save.GetBoxSlotAtIndex(slot.Box, slot.Slot)
+            : null;
+
+    private async Task OpenInEditorAsync()
+    {
+        if (selection is not { } selected || GetSelectedPokemon(selected) is not { Species: > 0 } ||
+            !await UnsavedChangesGuard.ConfirmAsync(AppService, DialogService,
+                "This Pokémon has unsaved changes. Save them to the slot before switching to another?",
+                snackbar: Snackbar) ||
+            GetSelectedPokemon(selected) is not { Species: > 0 } pokemon)
+        {
+            return;
+        }
+
+        Close();
+        RefreshService.RequestJumpToPartyBox();
+        AppService.SetSelectedBoxPokemon(pokemon, selected.Box, selected.Slot);
     }
 
     private void Close() => MudDialog?.Close();

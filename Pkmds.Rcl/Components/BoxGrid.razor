@@ -12,7 +12,7 @@
                               SlotNumber="@slotNum"
                               Pokemon="@pkm"
                               IsBoxOverview="@IsBoxOverview"
-                              OnSlotClick="@(() => SetSelectedPokemon(pkm, BoxNumber, slotNum))"
+                              OnSlotClick="@(() => HandleSlotClick(pkm, slotNum))"
                               GetClassFunction="@(() => GetClass(slotNum))"/>
         }
     </div>
