@@ -6,6 +6,9 @@ public partial class BoxGrid : RefreshAwareComponent
     [EditorRequired]
     public int BoxNumber { get; set; }
 
+    [Parameter]
+    public bool UseBundledGameSprites { get; set; }
+
     private string BoxGridClass =>
         AppState.SaveFile?.BoxSlotCount == 20
             ? "w-80 h-[400px] grid grid-cols-4 grid-rows-5 gap-1"

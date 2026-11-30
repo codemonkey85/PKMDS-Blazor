@@ -33,6 +33,10 @@ public partial class PokemonSlotComponent : IDisposable
     [Parameter]
     public bool IsPartySlot { get; set; }
 
+    /// <summary>Uses the bundled still image in Game sprite mode for dense overviews.</summary>
+    [Parameter]
+    public bool UseBundledGameSprites { get; set; }
+
     [Inject]
     private IDragDropService DragDropService { get; set; } = null!;
 
@@ -77,8 +81,11 @@ public partial class PokemonSlotComponent : IDisposable
     // when the sprite style changes mid-session via the settings dialog.
     private void UpdateSpriteState()
     {
-        var url = ImageHelper.GetPokemonHighResSpriteUrl(Pokemon, AppState.SpriteStyle,
-            AppState.SaveFile?.Version ?? GameVersion.Any, HostService.IsEmbedded);
+        var style = AppState.SpriteStyle;
+        var url = UseBundledGameSprites && style == SpriteStyle.Game
+            ? null
+            : ImageHelper.GetPokemonHighResSpriteUrl(Pokemon, style,
+                AppState.SaveFile?.Version ?? GameVersion.Any, HostService.IsEmbedded);
         if (url == highResUrl)
         {
             return;

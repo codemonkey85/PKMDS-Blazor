@@ -32,7 +32,8 @@
                                                    title="@($"Swap Box {boxIndex + 1} with Box {(boxIndex + 1) % saveFile.BoxCount + 1}")"
                                                    OnClick="@(() => SwapWithNext(boxIndex, saveFile.BoxCount))"/>
                                 </div>
-                                <BoxGrid BoxNumber="@boxIndex"/>
+                                <BoxGrid BoxNumber="@boxIndex"
+                                         UseBundledGameSprites="true"/>
                             </MudPaper>
                         </MudItem>
                     }
