@@ -33,6 +33,140 @@ public class PokeApiSpriteUrlsTests
     }
 
     [Theory]
+    [InlineData(GameVersion.XY, "generation-vi/x-y", "png", "-red", "-red")]
+    [InlineData(GameVersion.ORAS, "generation-vi/omega-ruby-alpha-sapphire", "png", "-red", "")]
+    [InlineData(GameVersion.SN, "generation-vii/ultra-sun-ultra-moon", "gif", "", "")]
+    [InlineData(GameVersion.USUM, "generation-vii/ultra-sun-ultra-moon", "gif", "", "")]
+    [InlineData(GameVersion.SL, "generation-ix/scarlet-violet", "webp", "", "")]
+    [InlineData(GameVersion.VL, "generation-ix/scarlet-violet", "webp", "", "")]
+    [InlineData(GameVersion.SV, "generation-ix/scarlet-violet", "webp", "", "")]
+    [InlineData(GameVersion.ZA, "generation-ix/legends-za", "webp", "", "")]
+    public void FlowerForms_UseTheSelectedGameSetsFilenames(
+        GameVersion version, string directory, string extension, string normalSuffix, string shinySuffix)
+    {
+        foreach (var species in new[] { Species.Flabébé, Species.Floette, Species.Florges })
+        {
+            foreach (var isShiny in new[] { false, true })
+            {
+                var shinyPath = isShiny ? "shiny/" : string.Empty;
+                var gameBase = $"{VersionsBaseUrl}{directory}/{shinyPath}{(ushort)species}";
+                var redSuffix = isShiny ? shinySuffix : normalSuffix;
+                PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)species, 0, isShiny: isShiny, version: version)
+                    .Should().Be($"{gameBase}{redSuffix}.{extension}");
+                PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)species, 1, isShiny: isShiny, version: version)
+                    .Should().Be($"{gameBase}-yellow.{extension}");
+                PokeApiSpriteUrls.GetPokeApiHomeSpriteUrl((ushort)species, 0, isShiny: isShiny)
+                    .Should().Be($"{SpriteSource.HomeBaseUrl}{shinyPath}{(ushort)species}-red.png");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.SH)]
+    [InlineData(GameVersion.SWSH)]
+    public void SwordShieldZygarde50PowerConstruct_UsesShared50PercentArtwork(GameVersion version)
+    {
+        const ushort species = (ushort)Species.Zygarde;
+        foreach (var isShiny in new[] { false, true })
+        {
+            var shinyPath = isShiny ? "shiny/" : string.Empty;
+            var gameBase = $"{VersionsBaseUrl}generation-viii/sword-shield/{shinyPath}";
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 3, isShiny: isShiny, version: version)
+                .Should().Be(gameBase + "718.webp");
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 2, isShiny: isShiny, version: version)
+                .Should().Be(gameBase + "10118.webp");
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 4, isShiny: isShiny, version: version)
+                .Should().Be(gameBase + "10120.webp");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Zygarde50PowerConstruct_KeepsDedicatedArtworkInOtherSets(bool isShiny)
+    {
+        const ushort species = (ushort)Species.Zygarde;
+        var shinyPath = isShiny ? "shiny/" : string.Empty;
+        PokeApiSpriteUrls.GetPokeApiHomeSpriteUrl(species, 3, isShiny: isShiny)
+            .Should().Be($"{SpriteSource.HomeBaseUrl}{shinyPath}10119.png");
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 3, isShiny: isShiny, version: GameVersion.ZA)
+            .Should().Be($"{VersionsBaseUrl}generation-ix/legends-za/{shinyPath}10119.webp");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.SH, "generation-viii/sword-shield")]
+    [InlineData(GameVersion.SV, "generation-ix/scarlet-violet")]
+    public void Alcremie_UsesBaseGameFilenameForDefaultCreamAndSweet(GameVersion version, string directory)
+    {
+        const ushort species = (ushort)Species.Alcremie;
+        foreach (var isShiny in new[] { false, true })
+        {
+            var shinyPath = isShiny ? "shiny/" : string.Empty;
+            var gameBase = $"{VersionsBaseUrl}{directory}/{shinyPath}";
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 0, 0, isShiny, version: version)
+                .Should().Be(gameBase + "869.webp");
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 0, 1, isShiny, version: version)
+                .Should().Be(gameBase + "869-vanilla-cream-berry-sweet.webp");
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 1, 0, isShiny, version: version)
+                .Should().Be(gameBase + "869-ruby-cream-strawberry-sweet.webp");
+            PokeApiSpriteUrls.GetPokeApiHomeSpriteUrl(species, 0, 0, isShiny)
+                .Should().Be($"{SpriteSource.HomeBaseUrl}{shinyPath}869-vanilla-cream-strawberry-sweet.png");
+        }
+    }
+
+    [Theory]
+    [InlineData(GameVersion.BW, "generation-v/black-white", "png")]
+    [InlineData(GameVersion.SH, "generation-viii/sword-shield", "webp")]
+    [InlineData(GameVersion.SV, "generation-ix/scarlet-violet", "webp")]
+    public void TeaPokemon_ResolvePhonyAndAntiqueGameSprites(GameVersion version, string directory, string extension)
+    {
+        foreach (var species in new[] { (ushort)Species.Sinistea, (ushort)Species.Polteageist })
+        {
+            foreach (var isShiny in new[] { false, true })
+            {
+                var shinyPath = isShiny ? "shiny/" : string.Empty;
+                var gameBase = $"{VersionsBaseUrl}{directory}/{shinyPath}{species}";
+                PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 0, isShiny: isShiny, version: version)
+                    .Should().Be($"{gameBase}.{extension}");
+                PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl(species, 1, isShiny: isShiny, version: version)
+                    .Should().Be($"{gameBase}-antique.{extension}");
+                PokeApiSpriteUrls.GetPokeApiHomeSpriteUrl(species, 1, isShiny: isShiny).Should().BeNull();
+            }
+        }
+    }
+
+    [Fact]
+    public void AlcremieAndAntiqueTea_ReturnNoUrlWhenTheSelectedGameHasNoArtwork()
+    {
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Alcremie, version: GameVersion.ZA).Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Sinistea, 1, version: GameVersion.ZA)
+            .Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Polteageist, 1, version: GameVersion.ZA)
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Species.Poipole)]
+    [InlineData(Species.Naganadel)]
+    [InlineData(Species.Stakataka)]
+    [InlineData(Species.Blacephalon)]
+    [InlineData(Species.Zeraora)]
+    public void UsumSpecies_KeepTheirGameSpriteUrls(Species species)
+    {
+        foreach (var isShiny in new[] { false, true })
+        {
+            var shinyPath = isShiny ? "shiny/" : string.Empty;
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)species, isShiny: isShiny, version: GameVersion.US)
+                .Should().Be($"{VersionsBaseUrl}generation-vii/ultra-sun-ultra-moon/{shinyPath}{(ushort)species}.gif");
+            PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)species, isShiny: isShiny, version: GameVersion.SH)
+                .Should().Be($"{VersionsBaseUrl}generation-viii/sword-shield/{shinyPath}{(ushort)species}.webp");
+            PokeApiSpriteUrls.GetPokeApiHomeSpriteUrl((ushort)species, isShiny: isShiny)
+                .Should().Be($"{SpriteSource.HomeBaseUrl}{shinyPath}{(ushort)species}.png");
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void LegendArceus_UsesNormalArtworkInSelectedSet(bool isShiny)

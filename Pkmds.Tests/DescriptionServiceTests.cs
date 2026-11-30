@@ -56,6 +56,24 @@ public class DescriptionServiceTests
     }
 
     [Theory]
+    [InlineData(GameVersion.R, "Poké Ball", "catching wild POKéMON")]
+    [InlineData(GameVersion.PLA, "Poké Ball", "crafted by hand")]
+    [InlineData(GameVersion.VL, "Poké Ball", "comfortably encapsulating its target")]
+    [InlineData(GameVersion.ZA, "Potion", "restore 20 HP to a Pokémon.")]
+    [InlineData(GameVersion.SW, "HM01", "The target is cut")]
+    public async Task GetItemInfoAsync_UsesUsableFlavorForTheSelectedGame(
+        GameVersion version, string name, string expected)
+    {
+        using var client = CreateClient(RepoFileTestHelper.ReadAllText("Pkmds.Rcl", "wwwroot", "data", "item-info.json"));
+        var service = new DescriptionService(client, NullLogger<DescriptionService>.Instance);
+
+        var info = await service.GetItemInfoAsync(name, version);
+
+        info.Should().NotBeNull();
+        info.Description.Should().Contain(expected);
+    }
+
+    [Theory]
     [InlineData(GameVersion.R, "Ruby flavor")]
     [InlineData(GameVersion.E, "Ruby flavor")]
     [InlineData(GameVersion.BD, "Diamond flavor")]
