@@ -36,7 +36,7 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
         var category = form["category"].ToString().Trim();
         var appVersion = form["appVersion"].ToString().Trim();
         var pkhexVersion = form["pkhexVersion"].ToString().Trim();
-        var userAgent = form["userAgent"].ToString().Trim();
+        var userAgent = FirstNonEmpty(form["userAgent"].ToString().Trim(), req.Headers.UserAgent.ToString().Trim(), "Unavailable");
         // Bug-category structured fields.
         var actual = form["actual"].ToString().Trim();
         var steps = form["steps"].ToString().Trim();

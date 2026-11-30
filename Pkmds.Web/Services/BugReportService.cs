@@ -115,19 +115,27 @@ public class BugReportService(IConfiguration configuration, HttpClient httpClien
             }
 
             using var response = await httpClient.PostAsync($"{functionUrl}/api/SubmitBugReport", content, cancellationToken);
+            var json = await ReadResponseObjectAsync(response.Content, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadFromJsonAsync(BugReportJsonContext.Default.JsonElement, cancellationToken);
-                var issueUrl = json.TryGetProperty("issueUrl", out var urlElement)
-                    ? urlElement.GetString()
-                    : null;
+                // A successful status confirms creation even if a proxy damaged the response
+                // body. Don't tell the user to resubmit an issue that may already exist.
+                if (json is not { } receipt)
+                {
+                    return response.StatusCode == System.Net.HttpStatusCode.Created
+                        ? new BugReportResult(true,
+                            WarningMessage: "The report was created, but its confirmation details weren't available.")
+                        : UnconfirmedSubmission();
+                }
+
+                var issueUrl = GetString(receipt, "issueUrl");
                 var contactStored = !request.ContactOptIn ||
-                                    json.TryGetProperty("contactStored", out var contactStoredElement) &&
+                                    receipt.TryGetProperty("contactStored", out var contactStoredElement) &&
                                     contactStoredElement.ValueKind is JsonValueKind.True;
                 var attachmentRequested = request.SaveFileBytes is { Length: > 0 };
                 var attachmentStored = !attachmentRequested ||
-                                       json.TryGetProperty("attachmentStored", out var attachmentStoredElement) &&
+                                       receipt.TryGetProperty("attachmentStored", out var attachmentStoredElement) &&
                                        attachmentStoredElement.ValueKind is JsonValueKind.True;
                 var warnings = new List<string>();
                 if (!contactStored)
@@ -148,10 +156,8 @@ public class BugReportService(IConfiguration configuration, HttpClient httpClien
                 return new BugReportResult(true, IssueUrl: issueUrl, WarningMessage: warningMessage);
             }
 
-            var errorJson = await response.Content.ReadFromJsonAsync(BugReportJsonContext.Default.JsonElement, cancellationToken);
-            var errorMessage = errorJson.TryGetProperty("error", out var errorElement)
-                ? errorElement.GetString()
-                : $"Submission failed with status {(int)response.StatusCode}.";
+            var errorMessage = (json is { } error ? GetString(error, "error") : null) ??
+                               $"Submission failed with status {(int)response.StatusCode}.";
             return new BugReportResult(false, ErrorMessage: errorMessage);
 
             void AddDiagnosticCount(string fieldName, int? count)
@@ -162,9 +168,30 @@ public class BugReportService(IConfiguration configuration, HttpClient httpClien
                 }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return new BugReportResult(false, ErrorMessage: "Failed to submit report. Please check your connection and try again.");
+            return UnconfirmedSubmission();
+        }
+    }
+
+    private static BugReportResult UnconfirmedSubmission() => new(false,
+        ErrorMessage: "Couldn't confirm that the report was submitted. Your report is still here. Check GitHub before trying again.");
+
+    private static string? GetString(JsonElement json, string property) =>
+        json.TryGetProperty(property, out var value) && value.ValueKind is JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static async Task<JsonElement?> ReadResponseObjectAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var json = await content.ReadFromJsonAsync(BugReportJsonContext.Default.JsonElement, cancellationToken);
+            return json.ValueKind is JsonValueKind.Object ? json : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
     }
 }

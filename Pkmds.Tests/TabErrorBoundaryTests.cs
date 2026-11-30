@@ -55,7 +55,6 @@ public class TabErrorBoundaryTests
         var refresh = new TestRefreshService();
         var service = new AppService(state, refresh, new LegalizationService(state));
         await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, service);
-        ctx.JSInterop.Setup<string>("eval", "navigator.userAgent").SetResult("test-browser");
         var reports = new RecordingReportService();
         ctx.Services.AddSingleton<IBugReportService>(reports);
         ctx.Render<MudPopoverProvider>();
