@@ -113,7 +113,7 @@ body, html {
     --game-sprite-canvas-ratio: 1;
     max-width: calc(100% * var(--game-sprite-canvas-ratio));
     max-height: calc(100% * var(--game-sprite-canvas-ratio));
-    transform: translate(-50%, -50%) scale(0.7);
+    transform: translate(-50%, -50%) scale(0.85);
 }
 
 /* Non-shiny typed USUM Arceus uses a padded 150px canvas. Match its visible
