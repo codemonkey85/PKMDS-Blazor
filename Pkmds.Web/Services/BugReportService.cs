@@ -87,7 +87,11 @@ public class BugReportService(IConfiguration configuration, HttpClient httpClien
                 {
                     content.Add(new StringContent(diagnostics.FromOriginalUpload.ToString()), "saveDiagnosticOriginal");
                     AddDiagnosticCount("saveDiagnosticOriginalBytes", diagnostics.OriginalByteCount);
-                    content.Add(new StringContent(diagnostics.ChecksumsValid.ToString()), "saveDiagnosticChecksumsValid");
+                    if (diagnostics.ChecksumsValid is { } checksumsValid)
+                    {
+                        content.Add(new StringContent(checksumsValid.ToString()), "saveDiagnosticChecksumsValid");
+                    }
+
                     content.Add(new StringContent(diagnostics.HasHeader.ToString()), "saveDiagnosticHasHeader");
                     content.Add(new StringContent(diagnostics.HasFooter.ToString()), "saveDiagnosticHasFooter");
                     AddDiagnosticCount("saveDiagnosticPartyCount", diagnostics.PartyCount);

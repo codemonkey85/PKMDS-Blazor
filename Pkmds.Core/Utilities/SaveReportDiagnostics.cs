@@ -6,7 +6,7 @@ namespace Pkmds.Core.Utilities;
 public sealed record SaveReportDiagnostics(
     bool FromOriginalUpload,
     int? OriginalByteCount,
-    bool ChecksumsValid,
+    bool? ChecksumsValid,
     bool HasHeader,
     bool HasFooter,
     int? PartyCount,
@@ -42,7 +42,7 @@ public sealed record SaveReportDiagnostics(
             }
         }
 
-        return new SaveReportDiagnostics(fromOriginalUpload, originalByteCount, save.ChecksumsValid,
+        return new SaveReportDiagnostics(fromOriginalUpload, originalByteCount, ReadChecksumStatus(save),
             save.Metadata.HasHeader, save.Metadata.HasFooter, partyCount,
             invalidNatureSlots, outOfRangeIdSlots, unreadableSlots);
 
@@ -75,6 +75,20 @@ public sealed record SaveReportDiagnostics(
             {
                 unreadableSlots++;
             }
+        }
+    }
+
+    private static bool? ReadChecksumStatus(SaveFile save)
+    {
+        try
+        {
+            return save.ChecksumsValid;
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            // PKHeX's checksum readers assume their backing blocks exist. A blank Gen 3 save,
+            // for example, has parsed storage but no serialized sectors to checksum.
+            return null;
         }
     }
 }

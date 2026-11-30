@@ -288,7 +288,7 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
 
         section.Append($"\n- **Diagnostics from:** {(fromOriginal ? "Original uploaded file" : "Loaded save in memory")}");
         AppendCount("saveDiagnosticOriginalBytes", "Original file size", " bytes");
-        AppendFlag("saveDiagnosticChecksumsValid", "Save checksums", "Passed", "Failed");
+        AppendFlag("saveDiagnosticChecksumsValid", "Save checksums", "Passed", "Failed", unavailable: "Unavailable");
         AppendFlag("saveDiagnosticHasHeader", "Recognized save header", "Yes", "No");
         AppendFlag("saveDiagnosticHasFooter", "Recognized save footer", "Yes", "No");
         AppendCount("saveDiagnosticPartyCount", "Reported party count", minimum: int.MinValue);
@@ -306,11 +306,15 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
             }
         }
 
-        void AppendFlag(string field, string label, string yes, string no)
+        void AppendFlag(string field, string label, string yes, string no, string? unavailable = null)
         {
             if (bool.TryParse(form[field], out var value))
             {
                 section.Append($"\n- **{label}:** {(value ? yes : no)}");
+            }
+            else if (unavailable is not null)
+            {
+                section.Append($"\n- **{label}:** {unavailable}");
             }
         }
     }

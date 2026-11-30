@@ -39,7 +39,7 @@ public sealed class SaveReportDiagnosticsTests
     }
 
     [Fact]
-    public void Capture_OverReportedPartyCount_KeepsRawCountButDoesNotReadPastParty()
+    public void Capture_BlankEmeraldWithOverReportedPartyCount_KeepsCountWithoutChecksums()
     {
         var save = new SAV3E();
         save.LargeBlock.PartyCount = 187;
@@ -49,5 +49,6 @@ public sealed class SaveReportDiagnosticsTests
         diagnostics.PartyCount.Should().Be(187);
         diagnostics.UnreadableSlots.Should().Be(0);
         diagnostics.OriginalByteCount.Should().BeNull();
+        diagnostics.ChecksumsValid.Should().BeNull();
     }
 }
