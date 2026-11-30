@@ -133,6 +133,8 @@ Q: Can I contribute to PKMDS?
 
 A: Yes, you can contribute to PKMDS by submitting bug reports, feature requests, or code changes. The source code for PKMDS is available on GitHub, so you can fork the repository and make changes to the code.
 
+In-app bug reports can include public technical details about the loaded save, such as its size, checksum status, and counts of out-of-range values. These are clues, not a way to identify a ROM hack. If the game was patched or randomized, say so in the report and include its name if known. The save itself is only shared with designated maintainers if you choose to attach it.
+
 Q: Who created PKMDS?
 
 A: PKMDS was created by codemonkey85, who is a software developer with a passion for Pokémon games. The web app is powered by PKHeX.Core, which is a .NET Core library that can read and write Pokémon save files. PKHeX.Core was created and is maintained by Kaphotics. The sprites used in PKMDS are from the pokesprite-spritesheet repository, which is maintained by msikma.

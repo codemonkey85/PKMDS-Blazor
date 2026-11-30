@@ -2,8 +2,12 @@ namespace Pkmds.Rcl.Components;
 
 public partial class BasePkmdsComponent
 {
-    protected string GetNatureDisplayName(Nature nature) =>
-        $"{GameInfoUtilities.GetNatureName(nature)} {AppService.GetStatModifierString(nature)}";
+    protected string GetNatureDisplayName(Nature nature)
+    {
+        var name = GameInfoUtilities.GetNatureName(nature);
+        var modifier = AppService.GetStatModifierString(nature);
+        return modifier.Length == 0 ? name : $"{name} {modifier}";
+    }
 
     protected static readonly IReadOnlyDictionary<string, string> FlagLabels =
         new Dictionary<string, string>
@@ -71,7 +75,7 @@ public partial class BasePkmdsComponent
     protected static NatureModifier GetNatureModifier(Nature nature, Stats stat)
     {
         var (up, dn) = nature.GetNatureModification();
-        if (up == dn)
+        if (nature.IsNeutralOrInvalid(up, dn))
         {
             return NatureModifier.Neutral;
         }

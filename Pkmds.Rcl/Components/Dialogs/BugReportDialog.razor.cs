@@ -22,6 +22,7 @@ public partial class BugReportDialog
     private string steps = string.Empty;
     private string expected = string.Empty;
     private string reportedSaveSource = string.Empty;
+    private string reportedModifiedRom = string.Empty;
 
     // Feature / Feedback field.
     private string details = string.Empty;
@@ -193,6 +194,7 @@ public partial class BugReportDialog
             string? saveRevision = null;
             string? saveFileSource = null;
             string? saveFileType = null;
+            SaveReportDiagnostics? saveDiagnostics = null;
 
             // Save diagnostics + attachment only apply to bug reports (and crashes).
             if (ShowSaveAttach && AppState.SaveFile is { } sf)
@@ -207,6 +209,7 @@ public partial class BugReportDialog
                     AppState.SaveFileName,
                     AppState.SaveArchiveContext?.IsManicEmu == true);
                 saveFileType = sf.GetType().Name;
+                saveDiagnostics = CollectSaveDiagnostics(sf);
             }
 
             // A manually-attached file takes precedence; it covers the load-failure case where no
@@ -275,7 +278,8 @@ public partial class BugReportDialog
                 PkhexVersion: IAppState.PkhexVersion,
                 SaveFileBytes: saveBytes, SaveFileName: saveFileName, SaveGameName: saveGameName,
                 SaveRevision: saveRevision, SaveFileSource: saveFileSource,
-                SaveFileType: saveFileType, CapturedException: CapturedException);
+                SaveFileType: saveFileType, CapturedException: CapturedException,
+                ReportedModifiedRom: isBug ? reportedModifiedRom : null, SaveDiagnostics: saveDiagnostics);
             var result = await BugReportService.SubmitBugReportAsync(request);
 
             if (result.Success)
@@ -291,6 +295,39 @@ public partial class BugReportDialog
         {
             isSubmitting = false;
             StateHasChanged();
+        }
+    }
+
+    private SaveReportDiagnostics? CollectSaveDiagnostics(SaveFile currentSave)
+    {
+        var original = AppState.OriginalSaveFileBytes;
+        if (original is { Length: > 0 })
+        {
+            try
+            {
+                // Parse a copy so diagnostics cannot change either the loaded save or the private attachment.
+                if (SaveFileLoader.TryLoad((byte[])original.Clone(), AppState.SaveFileName, out var originalSave, out _))
+                {
+                    return SaveReportDiagnostics.Capture(originalSave, fromOriginalUpload: true, original.Length);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug("Could not inspect the original save for bug report diagnostics ({ExceptionType})",
+                    ex.GetType().Name);
+            }
+        }
+
+        try
+        {
+            return SaveReportDiagnostics.Capture(currentSave, fromOriginalUpload: false, original?.Length);
+        }
+        catch (Exception ex)
+        {
+            // Missing diagnostics must not prevent a broken save from being reported.
+            Logger.LogDebug("Could not inspect the loaded save for bug report diagnostics ({ExceptionType})",
+                ex.GetType().Name);
+            return null;
         }
     }
 

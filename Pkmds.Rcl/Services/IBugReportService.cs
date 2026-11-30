@@ -28,7 +28,9 @@ public sealed record BugReportRequest(
     string? SaveRevision = null,
     string? SaveFileSource = null,
     string? SaveFileType = null,
-    Exception? CapturedException = null);
+    Exception? CapturedException = null,
+    string? ReportedModifiedRom = null,
+    SaveReportDiagnostics? SaveDiagnostics = null);
 
 public sealed record BugReportResult(
     bool Success,

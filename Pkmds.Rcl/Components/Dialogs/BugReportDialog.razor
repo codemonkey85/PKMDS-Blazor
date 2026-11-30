@@ -98,6 +98,20 @@
                               Variant="@Variant.Outlined"/>
             }
 
+            @if (ShowSaveAttach)
+            {
+                <MudSelect T="string"
+                           @bind-Value="@reportedModifiedRom"
+                           Label="Was this game a ROM hack or randomized? (optional)"
+                           HelperText="If yes, include the hack or randomizer name in your report if known."
+                           Clearable="true"
+                           Variant="@Variant.Outlined">
+                    <MudSelectItem Value="@("yes")">Yes</MudSelectItem>
+                    <MudSelectItem Value="@("no")">No</MudSelectItem>
+                    <MudSelectItem Value="@("unsure")">Not sure</MudSelectItem>
+                </MudSelect>
+            }
+
             <MudSwitch @bind-Value="@contactOptIn"
                        @bind-Value:after="OnContactOptInChanged"
                        Label="Allow maintainers to email me about this report"
@@ -168,6 +182,8 @@
             {
                 <MudText Typo="@Typo.caption"
                          Color="@Color.Secondary">
+                    Public save diagnostics include file size, checksum status, and counts of unusual
+                    values, not the save filename or individual Pokémon data.
                     Save-file attachments are private and available only to designated maintainers.
                     They are deleted when the issue closes or after 30 days, whichever comes first.
                 </MudText>

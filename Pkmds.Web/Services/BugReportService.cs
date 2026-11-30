@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Pkmds.Web.Services;
 
 public class BugReportService(IConfiguration configuration, HttpClient httpClient) : IBugReportService
@@ -74,6 +76,27 @@ public class BugReportService(IConfiguration configuration, HttpClient httpClien
                 content.Add(new StringContent(request.SaveFileType), "saveFileType");
             }
 
+            if (request.Category is BugReportCategory.Bug)
+            {
+                if (!string.IsNullOrWhiteSpace(request.ReportedModifiedRom))
+                {
+                    content.Add(new StringContent(request.ReportedModifiedRom), "reportedModifiedRom");
+                }
+
+                if (request.SaveDiagnostics is { } diagnostics)
+                {
+                    content.Add(new StringContent(diagnostics.FromOriginalUpload.ToString()), "saveDiagnosticOriginal");
+                    AddDiagnosticCount("saveDiagnosticOriginalBytes", diagnostics.OriginalByteCount);
+                    content.Add(new StringContent(diagnostics.ChecksumsValid.ToString()), "saveDiagnosticChecksumsValid");
+                    content.Add(new StringContent(diagnostics.HasHeader.ToString()), "saveDiagnosticHasHeader");
+                    content.Add(new StringContent(diagnostics.HasFooter.ToString()), "saveDiagnosticHasFooter");
+                    AddDiagnosticCount("saveDiagnosticPartyCount", diagnostics.PartyCount);
+                    AddDiagnosticCount("saveDiagnosticInvalidNatureSlots", diagnostics.InvalidNatureSlots);
+                    AddDiagnosticCount("saveDiagnosticOutOfRangeIdSlots", diagnostics.OutOfRangeIdSlots);
+                    AddDiagnosticCount("saveDiagnosticUnreadableSlots", diagnostics.UnreadableSlots);
+                }
+            }
+
             if (request is { SaveFileBytes: { Length: > 0 } saveBytes, SaveFileName: not null })
             {
                 var extension = Path.GetExtension(request.SaveFileName);
@@ -126,6 +149,14 @@ public class BugReportService(IConfiguration configuration, HttpClient httpClien
                 ? errorElement.GetString()
                 : $"Submission failed with status {(int)response.StatusCode}.";
             return new BugReportResult(false, ErrorMessage: errorMessage);
+
+            void AddDiagnosticCount(string fieldName, int? count)
+            {
+                if (count is { } value)
+                {
+                    content.Add(new StringContent(value.ToString(CultureInfo.InvariantCulture)), fieldName);
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

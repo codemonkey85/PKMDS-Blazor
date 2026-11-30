@@ -149,6 +149,11 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
 
     public string GetStatModifierString(Nature nature)
     {
+        if (nature >= Nature.Random)
+        {
+            return string.Empty;
+        }
+
         var (up, down) = nature.GetNatureModification();
         return up == down
             ? "(Neutral)"
