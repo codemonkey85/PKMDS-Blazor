@@ -40,6 +40,9 @@ public partial class PokemonSlotComponent : IDisposable
     [Inject]
     private IDragDropService DragDropService { get; set; } = null!;
 
+    [CascadingParameter]
+    private BoxLegalityBadgeCache? OverviewLegalityCache { get; set; }
+
     protected virtual int? BoxNumber => null;
 
     public void Dispose() =>
@@ -66,7 +69,6 @@ public partial class PokemonSlotComponent : IDisposable
     protected override void OnInitialized()
     {
         RefreshService.OnAppStateChanged += RefreshLegality;
-        ComputeLegalityValid();
     }
 
     protected override void OnParametersSet()
@@ -129,15 +131,20 @@ public partial class PokemonSlotComponent : IDisposable
 
     private void ComputeLegalityValid()
     {
-        if (Pokemon is not { Species: > 0 } || AppState.IsHaXEnabled)
+        if (Pokemon is not { Species: > 0 } pokemon || AppState.IsHaXEnabled ||
+            !(AppState.ShowLegalIndicator || AppState.ShowFishyIndicator || AppState.ShowIllegalIndicator))
         {
             legalityStatus = null;
             return;
         }
 
-        var la = AppService.GetLegalityAnalysis(Pokemon, isParty: IsPartySlot);
-        legalityStatus = LegalityUi.GetStatus(la);
+        legalityStatus = OverviewLegalityCache is { } cache && BoxNumber is { } box && AppState.SaveFile is { } save
+            ? cache.GetStatus(save, box, SlotNumber, pokemon, AnalyzeLegality)
+            : AnalyzeLegality(pokemon);
     }
+
+    private LegalityStatus AnalyzeLegality(PKM pokemon) =>
+        LegalityUi.GetStatus(AppService.GetLegalityAnalysis(pokemon, isParty: IsPartySlot));
 
     private string GetPokemonTitle() => Pokemon is { Species: > 0 }
         ? AppService.GetPokemonSpeciesName(Pokemon.Species) ?? "Unknown"

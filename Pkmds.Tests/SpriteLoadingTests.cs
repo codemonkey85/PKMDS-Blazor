@@ -146,10 +146,11 @@ public class SpriteLoadingTests
         var provider = ctx.Render<MudDialogProvider>();
         var dialogs = ctx.Services.GetRequiredService<IDialogService>();
         await provider.InvokeAsync(() => dialogs.ShowAsync<BoxListDialog>("All Boxes"));
+        var overview = provider.FindComponent<BoxListDialog>();
+        await overview.InvokeAsync(() => overview.Instance.SetVisibleBoxes([0]));
 
         provider.WaitForAssertion(() =>
         {
-            var overview = provider.FindComponent<BoxListDialog>();
             var bundled = overview.Find("object.pkm-sprite");
             bundled.GetAttribute("data").Should().Be(ImageHelper.GetPokemonSpriteFilename(pokemon));
             if (style == SpriteStyle.Game)
