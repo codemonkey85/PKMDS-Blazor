@@ -784,6 +784,21 @@ body, html {
     filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.4));
 }
 
+.box-overview-slot :is(.shiny-indicator-icon, .alpha-indicator-icon,
+                       .battle-team-indicator-icon, .battle-team-lock-icon,
+                       .party-slot-indicator-icon, .egg-indicator-icon, .status-indicator-icon) {
+    filter: none;
+}
+
+.box-overview-slot .held-item-icon {
+    box-shadow: none;
+}
+
+.box-overview-slot .pkm-sprite-hires--loaded {
+    animation: none;
+    opacity: 1;
+}
+
 .current-tera-type-image {
     align-self: center;
 }

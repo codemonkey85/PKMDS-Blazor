@@ -95,7 +95,7 @@ public class BoxOverviewTests
         var overview = provider.FindComponent<BoxListDialog>();
         await overview.InvokeAsync(() => overview.Instance.SetVisibleBoxes([0]));
 
-        overview.FindAll("object.pkm-sprite").Should().ContainSingle();
+        overview.FindAll("img.pkm-sprite").Should().ContainSingle();
         overview.FindAll(".legality-indicator-icon").Should().BeEmpty();
         service.LegalityAnalysisCalls.Should().Be(0);
 

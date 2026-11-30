@@ -3,7 +3,7 @@
 <MudPaper Elevation="0"
           @onclick="@HandleClick"
           title="@(Pokemon is { Species: > 0 } ? GetPokemonTitle() : "Empty slot")"
-          Class="@($"square-slot recessed-slot {GetClass()} {GetDragClass()} {ImageHelper.GetSpriteCssClass(Pokemon)}")">
+          Class="@($"square-slot {(IsBoxOverview ? "box-overview-slot" : "recessed-slot")} {GetClass()} {GetDragClass()} {ImageHelper.GetSpriteCssClass(Pokemon)}")">
     <div draggable="@(IsDraggable()
                         ? "true"
                         : "false")"
@@ -19,21 +19,34 @@
         @if (Pokemon is not null && Pokemon.Species > 0)
         {
             var title = GetPokemonTitle();
+            var spritePath = ImageHelper.GetPokemonSpriteFilename(Pokemon);
             <div class="slot-sprite-layer">
-                <object class="pkm-sprite w-full h-auto object-contain block"
-                        style="@(highResLoaded
-                                   ? "display:none"
-                                   : string.Empty)"
-                        type="image/png"
-                        data="@ImageHelper.GetPokemonSpriteFilename(Pokemon)"
-                        title="@title"
-                        draggable="false">
-                    <img class="pkm-sprite w-full h-auto object-contain block"
-                         src="@ImageHelper.PokemonFallbackImageFileName"
+                @if (IsBoxOverview)
+                {
+                    <img @key="spritePath"
+                         class="pkm-sprite w-full h-auto object-contain block"
+                         style="@BundledSpriteVisibility"
+                         src="@(failedOverviewSpritePath == spritePath ? ImageHelper.PokemonFallbackImageFileName : spritePath)"
                          title="@title"
                          alt="@title"
-                         draggable="false">
-                </object>
+                         draggable="false"
+                         @onerror="@(() => failedOverviewSpritePath = spritePath)"/>
+                }
+                else
+                {
+                    <object class="pkm-sprite w-full h-auto object-contain block"
+                            style="@BundledSpriteVisibility"
+                            type="image/png"
+                            data="@spritePath"
+                            title="@title"
+                            draggable="false">
+                        <img class="pkm-sprite w-full h-auto object-contain block"
+                             src="@ImageHelper.PokemonFallbackImageFileName"
+                             title="@title"
+                             alt="@title"
+                             draggable="false">
+                    </object>
+                }
                 @if (highResUrl is { } spriteUrl)
                 {
                     @* WebKit starts a request when src is set; establish CORS first (WebKit bug 291793). *@
@@ -136,16 +149,30 @@
             else if (Pokemon.HeldItem != 0)
             {
                 var itemTitle = GetItemTitle();
+                var itemPath = ImageHelper.GetItemSpriteFilename(Pokemon.HeldItem, Pokemon.Context);
                 <div class="held-item-icon">
-                    <object type="image/png"
-                            data="@ImageHelper.GetItemSpriteFilename(Pokemon.HeldItem, Pokemon.Context)"
-                            title="@itemTitle"
-                            class="w-full h-full object-contain">
-                        <img src="@ImageHelper.ItemFallbackImageFileName"
+                    @if (IsBoxOverview)
+                    {
+                        <img @key="itemPath"
+                             src="@(failedOverviewItemPath == itemPath ? ImageHelper.ItemFallbackImageFileName : itemPath)"
                              title="@itemTitle"
                              alt="@itemTitle"
-                             class="w-full h-full object-contain">
-                    </object>
+                             class="w-full h-full object-contain"
+                             draggable="false"
+                             @onerror="@(() => failedOverviewItemPath = itemPath)"/>
+                    }
+                    else
+                    {
+                        <object type="image/png"
+                                data="@itemPath"
+                                title="@itemTitle"
+                                class="w-full h-full object-contain">
+                            <img src="@ImageHelper.ItemFallbackImageFileName"
+                                 title="@itemTitle"
+                                 alt="@itemTitle"
+                                 class="w-full h-full object-contain">
+                        </object>
+                    }
                 </div>
             }
 

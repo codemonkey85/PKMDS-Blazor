@@ -11,6 +11,8 @@ public partial class PokemonSlotComponent : IDisposable
     private bool highResLoaded;
     private bool isDragOverWithExternalFile;
     private string? highResUrl;
+    private string? failedOverviewSpritePath;
+    private string? failedOverviewItemPath;
 
     private LegalityStatus? legalityStatus;
 
@@ -33,7 +35,7 @@ public partial class PokemonSlotComponent : IDisposable
     [Parameter]
     public bool IsPartySlot { get; set; }
 
-    /// <summary>Uses still sprites and skips slot legality checks in the All Boxes overview.</summary>
+    /// <summary>Uses lightweight still sprites and skips slot legality checks in the All Boxes overview.</summary>
     [Parameter]
     public bool IsBoxOverview { get; set; }
 
@@ -41,6 +43,8 @@ public partial class PokemonSlotComponent : IDisposable
     private IDragDropService DragDropService { get; set; } = null!;
 
     protected virtual int? BoxNumber => null;
+
+    private string BundledSpriteVisibility => highResLoaded ? "display:none" : string.Empty;
 
     public void Dispose() =>
         RefreshService.OnAppStateChanged -= RefreshSlot;
