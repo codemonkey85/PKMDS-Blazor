@@ -102,8 +102,30 @@ body, html {
     animation: sprite-fade-in 0.15s ease forwards;
 }
 
-.pkm-sprite-hires--sm {
-    width: 50%;
+/* The Gen VI PNGs are tightly cropped. Give wide artwork room without
+   enlarging small sprites or letting tall artwork run into the slot edges. */
+.pkm-sprite-hires--gen6 {
+    max-width: 90%;
+    max-height: 70%;
+}
+
+.pkm-sprite-hires--md {
+    --game-sprite-canvas-ratio: 1;
+    max-width: calc(100% * var(--game-sprite-canvas-ratio));
+    max-height: calc(100% * var(--game-sprite-canvas-ratio));
+    transform: translate(-50%, -50%) scale(0.7);
+}
+
+/* Non-shiny typed USUM Arceus uses a padded 150px canvas. Match its visible
+   scale to Normal and shiny Arceus, whose animation canvases are about 115px tall. */
+.pkm-sprite-hires--md[src*="/generation-vii/ultra-sun-ultra-moon/493-"] {
+    --game-sprite-canvas-ratio: calc(150 / 115);
+}
+
+/* Shiny USUM Prinplup has the same artwork bounds as regular Prinplup (77px),
+   but ships in a 150px canvas instead of a tightly cropped one. */
+.pkm-sprite-hires--md[src$="/generation-vii/ultra-sun-ultra-moon/shiny/394.gif"] {
+    --game-sprite-canvas-ratio: calc(150 / 77);
 }
 
 .pkm-sprite-hires--lg {

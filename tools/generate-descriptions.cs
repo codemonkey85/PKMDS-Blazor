@@ -114,9 +114,12 @@ Console.WriteLine();
 // Load description overrides (from scrape-pokemondb-descriptions.cs and manual corrections, if present).
 // Keys: item-info.json-style lowercase name; move-info.json-style numeric id; ability name (case-insensitive).
 // Item/move overrides are last-resort fallbacks when PokeAPI/Showdown have no description.
+// itemFlavorOverrides replaces item flavor for a specific version group when the game text
+// is less useful than the known effect.
 // Ability description overrides always replace (used to correct upstream data bugs, not fill gaps).
 // abilityFlavorRemove drops specific version-group flavor entries that PokeAPI mis-attributed.
 var itemOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+var itemFlavorOverrides = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
 var moveOverrides = new Dictionary<string, string>(StringComparer.Ordinal);
 var abilityOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 var abilityFlavorRemove = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -127,6 +130,12 @@ if (overridesArg is not null && File.Exists(overridesArg))
         foreach (var (k, v) in itemsObj)
             if (v is not null && v.GetValue<string>() is { Length: > 0 } s)
                 itemOverrides[k] = s;
+    if (overridesJson?["itemFlavorOverrides"] is JsonObject itemFlavorObj)
+        foreach (var (k, v) in itemFlavorObj)
+            if (v is JsonObject versionGroups)
+                itemFlavorOverrides[k] = versionGroups
+                    .Where(entry => entry.Value is not null)
+                    .ToDictionary(entry => entry.Key, entry => entry.Value!.GetValue<string>());
     if (overridesJson?["moves"] is JsonObject movesObj)
         foreach (var (k, v) in movesObj)
             if (v is not null && v.GetValue<string>() is { Length: > 0 } s)
@@ -139,7 +148,7 @@ if (overridesArg is not null && File.Exists(overridesArg))
         foreach (var (k, v) in flavorRemoveObj)
             if (v is JsonArray arr)
                 abilityFlavorRemove[k] = [.. arr.OfType<JsonValue>().Select(x => x.GetValue<string>())];
-    Console.WriteLine($"  → {itemOverrides.Count} item, {moveOverrides.Count} move, {abilityOverrides.Count} ability description overrides loaded ({abilityFlavorRemove.Count} ability flavor edits)");
+    Console.WriteLine($"  → {itemOverrides.Count} item, {moveOverrides.Count} move, {abilityOverrides.Count} ability description overrides loaded ({itemFlavorOverrides.Count} item and {abilityFlavorRemove.Count} ability flavor edits)");
     Console.WriteLine();
 }
 
@@ -231,10 +240,13 @@ Dictionary<string, Dictionary<string, string>> EnFlavor(List<Dictionary<string, 
     foreach (var row in rows)
     {
         if (!row.TryGetValue("language_id", out var lang) || lang != English) continue;
+        var text = CleanText(row["flavor_text"]);
+        // PokeAPI uses dash-only placeholders (including "ー ー ー") for unavailable text.
+        if (!text.Any(char.IsAsciiLetterOrDigit)) continue;
         var itemId = row[idField];
         var vg = row["version_group_id"];
         if (!result.TryGetValue(itemId, out var vgMap)) result[itemId] = vgMap = [];
-        vgMap[vg] = CleanText(row["flavor_text"]);
+        vgMap[vg] = text;
     }
     return result;
 }
@@ -1006,7 +1018,8 @@ JsonObject GenerateMoveInfo(string csvDir, string? showdownPath = null, IReadOnl
     return result;
 }
 
-JsonObject GenerateItemInfo(string csvDir, string? showdownPath = null, IReadOnlyDictionary<string, string>? overrides = null)
+JsonObject GenerateItemInfo(string csvDir, string? showdownPath, IReadOnlyDictionary<string, string> overrides,
+    IReadOnlyDictionary<string, Dictionary<string, string>> flavorOverrides)
 {
     var itemNames = new Dictionary<string, string>();
     foreach (var r in ReadCsv(Path.Combine(csvDir, "item_names.csv")))
@@ -1023,8 +1036,6 @@ JsonObject GenerateItemInfo(string csvDir, string? showdownPath = null, IReadOnl
     var showdownItemDescs = showdownPath is not null
         ? ReadShowdownItemText(showdownPath)
         : (IReadOnlyDictionary<string, string>)new Dictionary<string, string>();
-
-    overrides ??= new Dictionary<string, string>();
 
     var result = new JsonObject();
     foreach (var item in ReadCsv(Path.Combine(csvDir, "items.csv")))
@@ -1044,30 +1055,42 @@ JsonObject GenerateItemInfo(string csvDir, string? showdownPath = null, IReadOnl
         if (desc.Length == 0 && overrides.TryGetValue(key, out var overrideDesc))
             desc = overrideDesc;
 
-        var entry = new JsonObject
+        // Some items share an English name across game-specific rows. Merge their flavor
+        // by version group so a new variant cannot erase older text or an existing effect.
+        if (result[key] is not JsonObject entry)
         {
-            ["name"] = name,
-            ["description"] = desc,
-        };
-        if (flavor.TryGetValue(itemId, out var flavorMap))
-            entry["flavor"] = ToJsonObject(flavorMap);
-
-        // PokeAPI can have multiple rows with the same English name (e.g. Legends: Arceus
-        // variants `lapoke-ball` / `lagreat-ball` / `laultra-ball` alongside the originals).
-        // Don't let an empty duplicate clobber a populated entry.
-        var newHasData = desc.Length > 0 || entry["flavor"] is not null;
-        if (result.TryGetPropertyValue(key, out var existingNode)
-            && existingNode is JsonObject existing)
-        {
-            var existingHasData =
-                ((string?)existing["description"])?.Length > 0
-                || existing["flavor"] is not null;
-            if (existingHasData && !newHasData)
-                continue;
+            result[key] = entry = new JsonObject
+            {
+                ["name"] = name,
+                ["description"] = desc,
+            };
         }
-        result[key] = entry;
+        else if (desc.Length > 0)
+        {
+            entry["description"] = desc;
+        }
+
+        if (flavor.TryGetValue(itemId, out var flavorMap))
+        {
+            // These are separate Legends: Arceus items. PokeAPI repeats their flavor in
+            // later groups, where the standard Poké Balls should keep their own text.
+            var arceusBall = item["identifier"] is "lapoke-ball" or "lagreat-ball" or "laultra-ball" or "lastrange-ball";
+            MergeItemFlavor(entry, arceusBall ? flavorMap.Where(pair => pair.Key == "24") : flavorMap);
+        }
+        if (flavorOverrides.TryGetValue(key, out var overrideFlavor))
+            MergeItemFlavor(entry, overrideFlavor);
     }
     return result;
+}
+
+void MergeItemFlavor(JsonObject entry, IEnumerable<KeyValuePair<string, string>> flavor)
+{
+    var merged = entry["flavor"] as JsonObject;
+    foreach (var (versionGroup, text) in flavor)
+    {
+        if (merged is null) entry["flavor"] = merged = [];
+        merged[versionGroup] = text;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1084,7 +1107,7 @@ var tasks = new (string file, Func<string, JsonObject> generator, string label)[
 {
     ("ability-info.json", csv => GenerateAbilityInfo(csv, abilityOverrides, abilityFlavorRemove), "abilities"),
     ("move-info.json",    csv => GenerateMoveInfo(csv, showdownArg, moveOverrides),               "moves"),
-    ("item-info.json",    csv => GenerateItemInfo(csv, showdownArg, itemOverrides),               "items"),
+    ("item-info.json",    csv => GenerateItemInfo(csv, showdownArg, itemOverrides, itemFlavorOverrides), "items"),
 };
 
 foreach (var (file, generator, label) in tasks)

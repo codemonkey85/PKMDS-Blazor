@@ -92,10 +92,18 @@ public class SpriteLoadingTests
     }
 
     [Theory]
-    [InlineData(GameVersion.X, "pkm-sprite-hires--sm")]
-    [InlineData(GameVersion.Y, "pkm-sprite-hires--sm")]
-    [InlineData(GameVersion.OR, "pkm-sprite-hires--sm")]
-    [InlineData(GameVersion.AS, "pkm-sprite-hires--sm")]
+    [InlineData(GameVersion.X, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.Y, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.XY, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.Gen6, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.OR, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.AS, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.ORAS, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.ORASDEMO, "pkm-sprite-hires--gen6")]
+    [InlineData(GameVersion.SN, "pkm-sprite-hires--md")]
+    [InlineData(GameVersion.US, "pkm-sprite-hires--md")]
+    [InlineData(GameVersion.USUM, "pkm-sprite-hires--md")]
+    [InlineData(GameVersion.GG, "pkm-sprite-hires--md")]
     [InlineData(GameVersion.BU, "pkm-sprite-hires--lg")]
     [InlineData(GameVersion.C, "pkm-sprite-hires--lg")]
     public async Task TradeSpriteScaleFollowsOwningGameAndResetsForHome(GameVersion ownerVersion, string sizeClass)
@@ -118,8 +126,39 @@ public class SpriteLoadingTests
 
         state.SpriteStyle = SpriteStyle.Home;
         cut.Render(p => p.Add(c => c.OwnerVersion, ownerVersion));
-        cut.Find("img.pkm-sprite-hires").ClassList.Should().NotContain("pkm-sprite-hires--sm")
+        cut.Find("img.pkm-sprite-hires").ClassList.Should().NotContain("pkm-sprite-hires--gen6")
+            .And.NotContain("pkm-sprite-hires--md")
             .And.NotContain("pkm-sprite-hires--lg");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Gen7BoxAndPartySlotsScaleOnlyGameSprites(bool isPartySlot)
+    {
+        var state = new TestAppState
+        {
+            IsHaXEnabled = true,
+            SpriteStyle = SpriteStyle.Game,
+            SaveFile = new SAV7USUM { Version = GameVersion.US }
+        };
+        var refresh = new TestRefreshService();
+        var service = new AppService(state, refresh, new LegalizationService(state));
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, service);
+        var pokemon = new PK7 { Species = (ushort)Species.Decidueye };
+        var cut = ctx.Render<PokemonSlotComponent>(p => p
+            .Add(c => c.SlotNumber, 0)
+            .Add(c => c.IsPartySlot, isPartySlot)
+            .Add(c => c.Pokemon, pokemon)
+            .Add(c => c.OnSlotClick, EventCallback.Empty)
+            .Add(c => c.GetClassFunction, () => string.Empty));
+
+        cut.Find("img.pkm-sprite-hires").ClassList.Should().Contain("pkm-sprite-hires--md");
+        cut.Find("object.pkm-sprite").ClassList.Should().NotContain("pkm-sprite-hires--md");
+
+        state.SpriteStyle = SpriteStyle.Home;
+        cut.Render(p => p.Add(c => c.Pokemon, pokemon));
+        cut.Find("img.pkm-sprite-hires").ClassList.Should().NotContain("pkm-sprite-hires--md");
     }
 
     private static void AssertCorsPrecedesSource(string imageMarkup)

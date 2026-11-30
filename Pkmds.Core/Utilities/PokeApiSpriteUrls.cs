@@ -683,6 +683,13 @@ public static class PokeApiSpriteUrls
             form = FormInfo.GetTotemBaseForm(species, form);
         }
 
+        // Sword/Shield shares the 50% Zygarde artwork between Aura Break and Power Construct.
+        if (species == (ushort)Species.Zygarde && form == 3
+            && version is (GameVersion.SW or GameVersion.SH or GameVersion.SWSH))
+        {
+            form = 0;
+        }
+
         var baseUrl = $"{PokeApiVersionsBaseUrl}{set.Path}/";
         var fileExtension = set.FileExtension;
         // Determine the sprite subdirectory prefix:
@@ -693,22 +700,55 @@ public static class PokeApiSpriteUrls
             : HasTransparentCdnSprite(version) ? "transparent/"
             : string.Empty;
         var canUseFemale = HasFemaleGameSprite(version);
+        var isSwordShieldOrScarletViolet = set.Path is "generation-viii/sword-shield" or "generation-ix/scarlet-violet";
+        var isBlackWhiteSet = set.Path == "generation-v/black-white";
 
-        // Alcremie: build named-form URL (same naming convention as HOME sprites)
         if (species == (ushort)Species.Alcremie)
         {
+            if (!isSwordShieldOrScarletViolet && !isBlackWhiteSet)
+            {
+                return null;
+            }
+
             var creamIdx = form < AlcremieCreamNames.Length
                 ? form
                 : 0;
             var sweetIdx = formArg is { } arg && arg < AlcremieSweetNames.Length
                 ? (int)arg
                 : 0;
+
+            // Sword/Shield and Scarlet/Violet store the default cream and sweet as 869.webp.
+            if (isSwordShieldOrScarletViolet && creamIdx == 0 && sweetIdx == 0)
+            {
+                return $"{baseUrl}{spritePrefix}{species}.{fileExtension}";
+            }
+
             return
                 $"{baseUrl}{spritePrefix}{species}-{AlcremieCreamNames[creamIdx]}-{AlcremieSweetNames[sweetIdx]}.{fileExtension}";
         }
 
+        // Antique Sinistea and Polteageist use named game sprites, with no HOME equivalent.
+        if (form == 1 && species is ((ushort)Species.Sinistea or (ushort)Species.Polteageist))
+        {
+            return isSwordShieldOrScarletViolet || isBlackWhiteSet
+                ? $"{baseUrl}{spritePrefix}{species}-antique.{fileExtension}"
+                : null;
+        }
+
+        // The default red flower is unsuffixed in USUM and the Gen IX game sets,
+        // and in ORAS only for shinies. HOME and other sets can use the -red suffix.
+        var usesBaseRedFlower = form == 0
+            && species is ((ushort)Species.Flabébé or (ushort)Species.Floette or (ushort)Species.Florges)
+            && (set.Path switch
+            {
+                "generation-vii/ultra-sun-ultra-moon" or "generation-ix/scarlet-violet"
+                    or "generation-ix/legends-za" => true,
+                "generation-vi/omega-ruby-alpha-sapphire" => isShiny,
+                _ => false
+            });
+
         // Forms stored as named suffix files (e.g. 201-a.png, 201-b.png)
-        if (PokeApiFormSuffixes.TryGetValue((species, form), out var s))
+        if (!usesBaseRedFlower && PokeApiFormSuffixes.TryGetValue((species, form), out var s))
         {
             var femaleSuffixPath = canUseFemale && HasFemaleHomeSprite(species, gender)
                 ? "female/"

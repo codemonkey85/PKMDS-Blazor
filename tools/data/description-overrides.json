@@ -418,6 +418,20 @@
     "Cotton Down": "When the Pokémon is hit by an attack, it scatters cotton fluff around and lowers the Speed stat of all Pokémon except itself.",
     "Effect Spore": "Has a 30% chance of inflicting either paralysis, poison, or sleep on attacking Pokémon on contact."
   },
+  "itemFlavorOverrides": {
+    "black augurite": {
+      "24": "Evolves Scyther into Kleavor when used."
+    },
+    "blank plate": {
+      "24": "Changes Arceus to the Normal type when used in Legends: Arceus."
+    },
+    "legend plate": {
+      "24": "In Legends: Arceus, Arceus's Judgment changes type to be supereffective."
+    },
+    "peat block": {
+      "24": "Evolves Ursaring into Ursaluna when used during a full moon."
+    }
+  },
   "abilityFlavorRemove": {
     "Queenly Majesty": [
       "26"
