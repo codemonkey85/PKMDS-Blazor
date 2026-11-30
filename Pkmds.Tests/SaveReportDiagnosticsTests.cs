@@ -23,6 +23,7 @@ public sealed class SaveReportDiagnosticsTests
         {
             Species = (ushort)Species.Lucario,
             Nature = Nature.Quirky,
+            Ability = byte.MaxValue,
             Version = GameVersion.B2,
         }, 0, 1, EntityImportSettings.None);
         var bytes = save.Write().ToArray();
@@ -33,9 +34,30 @@ public sealed class SaveReportDiagnosticsTests
         diagnostics.Should().Be(new SaveReportDiagnostics(
             FromOriginalUpload: true, OriginalByteCount: bytes.Length, ChecksumsValid: true,
             HasHeader: false, HasFooter: false, PartyCount: 1, InvalidNatureSlots: 2,
-            OutOfRangeIdSlots: 1, UnreadableSlots: 0));
+            OutOfRangeIdSlots: 2, UnreadableSlots: 0));
         original.Data.ToArray().Should().Equal(bytes);
         original.GetBoxSlotAtIndex(0, 0).ChecksumValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(GameVersion.RD)]
+    [InlineData(GameVersion.C)]
+    public void Capture_PopulatedGen1OrGen2_DoesNotCountMissingAbilityAsInvalid(GameVersion version)
+    {
+        var save = BlankSaveFile.Get(version, "TEST", LanguageID.English);
+        var pokemon = save.BlankPKM;
+        pokemon.Species = (ushort)Species.Pikachu;
+        pokemon.CurrentLevel = 5;
+        save.SetPartySlotAtIndex(pokemon, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pokemon, 0, 0, EntityImportSettings.None);
+
+        var diagnostics = SaveReportDiagnostics.Capture(save, fromOriginalUpload: false, originalByteCount: null);
+
+        save.GetPartySlotAtIndex(0).Species.Should().Be((ushort)Species.Pikachu);
+        save.GetBoxSlotAtIndex(0, 0).Species.Should().Be((ushort)Species.Pikachu);
+        diagnostics.PartyCount.Should().Be(1);
+        diagnostics.OutOfRangeIdSlots.Should().Be(0);
+        diagnostics.UnreadableSlots.Should().Be(0);
     }
 
     [Fact]

@@ -17,6 +17,7 @@ public sealed record SaveReportDiagnostics(
     public static SaveReportDiagnostics Capture(SaveFile save, bool fromOriginalUpload, int? originalByteCount)
     {
         var partyCount = save.HasParty ? (int?)save.PartyCount : null;
+        var hasNaturesAndAbilities = save.Generation >= 3;
         var invalidNatureSlots = 0;
         var outOfRangeIdSlots = 0;
         var unreadableSlots = 0;
@@ -56,10 +57,12 @@ public sealed record SaveReportDiagnostics(
                     return;
                 }
 
-                var invalidNature = save.Generation >= 3 &&
+                var invalidNature = hasNaturesAndAbilities &&
                                     (pk.Nature >= Nature.Random || pk.StatAlignment >= Nature.Random);
+                // PKHeX returns -1 for the non-existent ability field in Gen 1 and 2.
+                var invalidAbility = hasNaturesAndAbilities && (uint)pk.Ability > (uint)save.MaxAbilityID;
                 var outOfRangeId = pk.Species > save.MaxSpeciesID || (uint)pk.HeldItem > (uint)save.MaxItemID ||
-                                   (uint)pk.Ability > (uint)save.MaxAbilityID || pk.Move1 > save.MaxMoveID ||
+                                   invalidAbility || pk.Move1 > save.MaxMoveID ||
                                    pk.Move2 > save.MaxMoveID || pk.Move3 > save.MaxMoveID || pk.Move4 > save.MaxMoveID;
                 if (invalidNature)
                 {
