@@ -1,0 +1,12 @@
+name: Wait for Pages artifact
+description: Wait for the uploaded artifact to appear in the list used by deploy-pages.
+inputs:
+  name:
+    description: Name passed to upload-pages-artifact and deploy-pages.
+    required: true
+  artifact-id:
+    description: Artifact ID returned by upload-pages-artifact.
+    required: true
+runs:
+  using: node24
+  main: wait.cjs
