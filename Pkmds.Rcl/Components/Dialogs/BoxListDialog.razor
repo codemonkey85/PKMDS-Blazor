@@ -9,47 +9,45 @@
         {
             @* MudDialog already scrolls its content while keeping the title and actions visible. *@
             <div @ref="boxList">
-                <CascadingValue Value="@legalityCache" IsFixed="true">
-                    <MudGrid>
-                        @for (var i = 0; i < saveFile.BoxCount; i++)
-                        {
-                            var boxIndex = i;
-                            var boxName = saveFile is IBoxDetailNameRead r
-                                ? r.GetBoxName(boxIndex)
-                                : string.Empty;
+                <MudGrid>
+                    @for (var i = 0; i < saveFile.BoxCount; i++)
+                    {
+                        var boxIndex = i;
+                        var boxName = saveFile is IBoxDetailNameRead r
+                            ? r.GetBoxName(boxIndex)
+                            : string.Empty;
 
-                            <MudItem xs="12"
-                                     sm="6"
-                                     md="4"
-                                     lg="3"
-                                     @key="@boxIndex">
-                                <MudPaper Outlined
-                                          Class="pa-2"
-                                          data-box-index="@boxIndex">
-                                    <div class="d-flex align-center justify-space-between mb-1">
-                                        <MudText Typo="@Typo.subtitle2">
-                                            @($"Box {boxIndex + 1}: {boxName}")
-                                        </MudText>
-                                        <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz"
-                                                       Size="@Size.Small"
-                                                       title="@($"Swap Box {boxIndex + 1} with Box {(boxIndex + 1) % saveFile.BoxCount + 1}")"
-                                                       OnClick="@(() => SwapWithNext(boxIndex, saveFile.BoxCount))"/>
-                                    </div>
-                                    @if (visibleBoxes.Contains(boxIndex))
-                                    {
-                                        <BoxGrid BoxNumber="@boxIndex"
-                                                 UseBundledGameSprites="true"/>
-                                    }
-                                    else
-                                    {
-                                        <div class="@BoxGrid.GetLayoutClass(saveFile.BoxSlotCount)"
-                                             aria-hidden="true"></div>
-                                    }
-                                </MudPaper>
-                            </MudItem>
-                        }
-                    </MudGrid>
-                </CascadingValue>
+                        <MudItem xs="12"
+                                 sm="6"
+                                 md="4"
+                                 lg="3"
+                                 @key="@boxIndex">
+                            <MudPaper Outlined
+                                      Class="pa-2"
+                                      data-box-index="@boxIndex">
+                                <div class="d-flex align-center justify-space-between mb-1">
+                                    <MudText Typo="@Typo.subtitle2">
+                                        @($"Box {boxIndex + 1}: {boxName}")
+                                    </MudText>
+                                    <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz"
+                                                   Size="@Size.Small"
+                                                   title="@($"Swap Box {boxIndex + 1} with Box {(boxIndex + 1) % saveFile.BoxCount + 1}")"
+                                                   OnClick="@(() => SwapWithNext(boxIndex, saveFile.BoxCount))"/>
+                                </div>
+                                @if (visibleBoxes.Contains(boxIndex))
+                                {
+                                    <BoxGrid BoxNumber="@boxIndex"
+                                             IsBoxOverview="true"/>
+                                }
+                                else
+                                {
+                                    <div class="@BoxGrid.GetLayoutClass(saveFile.BoxSlotCount)"
+                                         aria-hidden="true"></div>
+                                }
+                            </MudPaper>
+                        </MudItem>
+                    }
+                </MudGrid>
             </div>
         }
     </DialogContent>

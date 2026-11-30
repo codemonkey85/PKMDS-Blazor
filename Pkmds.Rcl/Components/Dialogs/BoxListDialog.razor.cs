@@ -2,7 +2,6 @@ namespace Pkmds.Rcl.Components.Dialogs;
 
 public partial class BoxListDialog : RefreshAwareComponent, IAsyncDisposable
 {
-    private readonly BoxLegalityBadgeCache legalityCache = new();
     private HashSet<int> visibleBoxes = [];
     private ElementReference boxList;
     private DotNetObjectReference<BoxListDialog>? callback;

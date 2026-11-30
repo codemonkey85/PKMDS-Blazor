@@ -11,7 +11,7 @@
             <BoxSlotComponent BoxNumberParam="@BoxNumber"
                               SlotNumber="@slotNum"
                               Pokemon="@pkm"
-                              UseBundledGameSprites="@UseBundledGameSprites"
+                              IsBoxOverview="@IsBoxOverview"
                               OnSlotClick="@(() => SetSelectedPokemon(pkm, BoxNumber, slotNum))"
                               GetClassFunction="@(() => GetClass(slotNum))"/>
         }

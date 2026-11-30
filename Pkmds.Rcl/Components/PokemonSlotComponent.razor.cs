@@ -33,20 +33,17 @@ public partial class PokemonSlotComponent : IDisposable
     [Parameter]
     public bool IsPartySlot { get; set; }
 
-    /// <summary>Uses the bundled still image in Game sprite mode for dense overviews.</summary>
+    /// <summary>Uses still sprites and skips slot legality checks in the All Boxes overview.</summary>
     [Parameter]
-    public bool UseBundledGameSprites { get; set; }
+    public bool IsBoxOverview { get; set; }
 
     [Inject]
     private IDragDropService DragDropService { get; set; } = null!;
 
-    [CascadingParameter]
-    private BoxLegalityBadgeCache? OverviewLegalityCache { get; set; }
-
     protected virtual int? BoxNumber => null;
 
     public void Dispose() =>
-        RefreshService.OnAppStateChanged -= RefreshLegality;
+        RefreshService.OnAppStateChanged -= RefreshSlot;
 
     /// <summary>Clears the in-memory loaded state; browser image caches are unchanged.</summary>
     public static void ClearSpriteCache() => HighResLoadedUrls.Clear();
@@ -68,7 +65,7 @@ public partial class PokemonSlotComponent : IDisposable
 
     protected override void OnInitialized()
     {
-        RefreshService.OnAppStateChanged += RefreshLegality;
+        RefreshService.OnAppStateChanged += RefreshSlot;
     }
 
     protected override void OnParametersSet()
@@ -78,13 +75,13 @@ public partial class PokemonSlotComponent : IDisposable
     }
 
     // Updates sprite tracking state from current Pokemon + AppState.SpriteStyle.
-    // Called from both OnParametersSet (parent-driven re-render) and RefreshLegality
+    // Called from both OnParametersSet (parent-driven re-render) and RefreshSlot
     // (event-driven re-render) so the two paths stay in sync — particularly important
     // when the sprite style changes mid-session via the settings dialog.
     private void UpdateSpriteState()
     {
         var style = AppState.SpriteStyle;
-        var url = UseBundledGameSprites && style == SpriteStyle.Game
+        var url = IsBoxOverview && style == SpriteStyle.Game
             ? null
             : ImageHelper.GetPokemonHighResSpriteUrl(Pokemon, style,
                 AppState.SaveFile?.Version ?? GameVersion.Any, HostService.IsEmbedded);
@@ -122,7 +119,7 @@ public partial class PokemonSlotComponent : IDisposable
         MarkHighResFailed(url);
     }
 
-    private void RefreshLegality()
+    private void RefreshSlot()
     {
         ComputeLegalityValid();
         UpdateSpriteState();
@@ -131,20 +128,15 @@ public partial class PokemonSlotComponent : IDisposable
 
     private void ComputeLegalityValid()
     {
-        if (Pokemon is not { Species: > 0 } pokemon || AppState.IsHaXEnabled ||
+        if (IsBoxOverview || Pokemon is not { Species: > 0 } pokemon || AppState.IsHaXEnabled ||
             !(AppState.ShowLegalIndicator || AppState.ShowFishyIndicator || AppState.ShowIllegalIndicator))
         {
             legalityStatus = null;
             return;
         }
 
-        legalityStatus = OverviewLegalityCache is { } cache && BoxNumber is { } box && AppState.SaveFile is { } save
-            ? cache.GetStatus(save, box, SlotNumber, pokemon, AnalyzeLegality)
-            : AnalyzeLegality(pokemon);
+        legalityStatus = LegalityUi.GetStatus(AppService.GetLegalityAnalysis(pokemon, isParty: IsPartySlot));
     }
-
-    private LegalityStatus AnalyzeLegality(PKM pokemon) =>
-        LegalityUi.GetStatus(AppService.GetLegalityAnalysis(pokemon, isParty: IsPartySlot));
 
     private string GetPokemonTitle() => Pokemon is { Species: > 0 }
         ? AppService.GetPokemonSpeciesName(Pokemon.Species) ?? "Unknown"

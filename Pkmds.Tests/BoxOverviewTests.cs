@@ -27,23 +27,38 @@ public class BoxOverviewTests
     }
 
     [Fact]
-    public void BadgeCacheReusesEquivalentPokemonAndInvalidatesAfterAnEditOrTrainerChange()
+    public async Task OverviewSkipsLegalityAnalysisButSingleBoxStillChecks()
     {
-        var cache = new BoxLegalityBadgeCache();
-        var save = new SAV7USUM { Version = GameVersion.US, OT = "First" };
-        var pokemon = new PK7 { Species = (ushort)Species.Pikachu };
-        var analyses = 0;
+        var save = new SAV7USUM { Version = GameVersion.US };
+        save.SetBoxSlotAtIndex(new PK7 { Species = (ushort)Species.Pikachu }, 0, 0, EntityImportSettings.None);
+        var state = new TestAppState { SaveFile = save };
+        var refresh = new TestRefreshService();
+        var service = new CountingAppService(state, refresh);
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, service);
+        var provider = ctx.Render<MudDialogProvider>();
+        var dialogs = ctx.Services.GetRequiredService<IDialogService>();
+        await provider.InvokeAsync(() => dialogs.ShowAsync<BoxListDialog>("All Boxes"));
+        var overview = provider.FindComponent<BoxListDialog>();
+        await overview.InvokeAsync(() => overview.Instance.SetVisibleBoxes([0]));
 
-        LegalityStatus Analyze(PKM _) => ++analyses % 2 == 1 ? LegalityStatus.Legal : LegalityStatus.Illegal;
+        overview.FindAll("object.pkm-sprite").Should().ContainSingle();
+        overview.FindAll(".legality-indicator-icon").Should().BeEmpty();
+        service.LegalityAnalysisCalls.Should().Be(0);
 
-        cache.GetStatus(save, 0, 0, pokemon, Analyze).Should().Be(LegalityStatus.Legal);
-        cache.GetStatus(save, 0, 0, pokemon.Clone(), Analyze).Should().Be(LegalityStatus.Legal);
-        analyses.Should().Be(1);
+        var singleBox = ctx.Render<BoxGrid>(p => p.Add(grid => grid.BoxNumber, 0));
+        singleBox.FindAll(".legality-indicator-icon").Should().ContainSingle();
+        service.LegalityAnalysisCalls.Should().Be(1);
+    }
 
-        pokemon.HeldItem = 1;
-        cache.GetStatus(save, 0, 0, pokemon, Analyze).Should().Be(LegalityStatus.Illegal);
-        save.OT = "Second";
-        cache.GetStatus(save, 0, 0, pokemon, Analyze).Should().Be(LegalityStatus.Legal);
-        analyses.Should().Be(3);
+    private sealed class CountingAppService(IAppState state, IRefreshService refresh)
+        : AppService(state, refresh, new LegalizationService(state)), IAppService
+    {
+        public int LegalityAnalysisCalls { get; private set; }
+
+        LegalityAnalysis IAppService.GetLegalityAnalysis(PKM pkm, bool isParty)
+        {
+            LegalityAnalysisCalls++;
+            return GetLegalityAnalysis(pkm, isParty);
+        }
     }
 }

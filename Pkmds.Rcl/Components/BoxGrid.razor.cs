@@ -7,7 +7,7 @@ public partial class BoxGrid : RefreshAwareComponent
     public int BoxNumber { get; set; }
 
     [Parameter]
-    public bool UseBundledGameSprites { get; set; }
+    public bool IsBoxOverview { get; set; }
 
     internal static string GetLayoutClass(int slotCount) =>
         slotCount == 20
