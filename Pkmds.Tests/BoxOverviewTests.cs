@@ -57,6 +57,48 @@ public class BoxOverviewTests
     }
 
     [Fact]
+    public async Task SavingEditsAndCompactingABoxRequiresReselectingTheTarget()
+    {
+        var save = new SAV2(version: GameVersion.SI);
+        save.SetBoxSlotAtIndex(new PK2 { Species = (ushort)Species.Pikachu }, 0, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(new PK2 { Species = (ushort)Species.Chikorita }, 0, 2, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(new PK2 { Species = (ushort)Species.Totodile }, 0, 3, EntityImportSettings.None);
+        var state = new TestAppState { IsHaXEnabled = true, SaveFile = save };
+        var refresh = new TestRefreshService { NotifyBoxStateChanges = true };
+        var service = new AppService(state, refresh, new LegalizationService(state));
+        service.SetSelectedBoxPokemon(save.GetBoxSlotAtIndex(0, 0), 0, 0);
+        service.EditFormPokemon!.HeldItem = 1;
+        service.EditFormHasUnsavedChanges().Should().BeTrue();
+
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, service);
+        var provider = ctx.Render<MudDialogProvider>();
+        var dialogs = ctx.Services.GetRequiredService<IDialogService>();
+        await provider.InvokeAsync(() => dialogs.ShowAsync<BoxListDialog>("All Boxes"));
+        var overview = provider.FindComponent<BoxListDialog>();
+        await overview.InvokeAsync(() => overview.Instance.SetVisibleBoxes([0]));
+        overview.FindAll("[data-box-index='0'] .square-slot")[2].Click();
+        var action = overview.FindComponents<MudButton>().Single(button => button.Markup.Contains("Open in Editor"));
+
+        var opening = action.Find("button").ClickAsync(new MouseEventArgs());
+        provider.WaitForElement(".mud-message-box__yes-button").Click();
+        await opening;
+
+        save.GetBoxSlotAtIndex(0, 0).HeldItem.Should().Be(1);
+        save.GetBoxSlotAtIndex(0, 1).Species.Should().Be((ushort)Species.Chikorita);
+        save.GetBoxSlotAtIndex(0, 2).Species.Should().Be((ushort)Species.Totodile);
+        service.EditFormPokemon!.Species.Should().Be((ushort)Species.Pikachu);
+        state.SelectedBoxSlotNumber.Should().Be(0);
+        provider.FindComponents<BoxListDialog>().Should().ContainSingle();
+        action.Find("button").HasAttribute("disabled").Should().BeTrue();
+
+        overview.FindAll("[data-box-index='0'] .square-slot")[1].Click();
+        action.Find("button").Click();
+        service.EditFormPokemon!.Species.Should().Be((ushort)Species.Chikorita);
+        state.SelectedBoxSlotNumber.Should().Be(1);
+        provider.FindComponents<BoxListDialog>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task OverviewUnmountsGridsOutsideTheRenderedWindow()
     {
         var save = new SAV7USUM { Version = GameVersion.US };

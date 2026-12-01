@@ -151,9 +151,16 @@ public partial class BoxListDialog : RefreshAwareComponent, IAsyncDisposable
         if (selection is not { } selected || GetSelectedPokemon(selected) is not { Species: > 0 } ||
             !await UnsavedChangesGuard.ConfirmAsync(AppService, DialogService,
                 "This Pokémon has unsaved changes. Save them to the slot before switching to another?",
-                snackbar: Snackbar) ||
+                snackbar: Snackbar))
+        {
+            return;
+        }
+
+        // Saving can compact a Gen I/II box and move another Pokémon into the old slot.
+        if (selection != selected ||
             GetSelectedPokemon(selected) is not { Species: > 0 } pokemon)
         {
+            Snackbar.Add("The box contents changed. Select a Pokémon again to open it in the editor.", Severity.Info);
             return;
         }
 
