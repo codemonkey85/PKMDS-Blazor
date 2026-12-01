@@ -2,7 +2,7 @@
 
 @if (AppState.SaveFile is { } saveFile)
 {
-    <div class="@BoxGridClass">
+    <div class="@GetLayoutClass(saveFile.BoxSlotCount)">
         @for (var i = 0; i < saveFile.BoxSlotCount; i++)
         {
             var slotNum = i;
@@ -11,7 +11,8 @@
             <BoxSlotComponent BoxNumberParam="@BoxNumber"
                               SlotNumber="@slotNum"
                               Pokemon="@pkm"
-                              OnSlotClick="@(() => SetSelectedPokemon(pkm, BoxNumber, slotNum))"
+                              IsBoxOverview="@IsBoxOverview"
+                              OnSlotClick="@(() => HandleSlotClick(pkm, slotNum))"
                               GetClassFunction="@(() => GetClass(slotNum))"/>
         }
     </div>

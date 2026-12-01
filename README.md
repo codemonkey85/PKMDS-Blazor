@@ -25,6 +25,11 @@ Sprites from: https://github.com/msikma/pokesprite-spritesheet
 HOME and game artwork: https://github.com/codemonkey85/sprites (PokeAPI fork).
 See [sprite hosting](SPRITE_HOSTING.md) for the versioned R2 collection, publishing and cache behavior.
 
+The **All Boxes** overview uses still images to avoid running animations across many boxes.
+It uses bundled sprites in Game mode and HOME sprites in Home mode. Single-box and party sprites are unchanged.
+The overview skips legality badges. Legality checks are still available in the editor and the single-box and party views.
+Click a slot to highlight it, then choose **Open in Editor** to select that Pokémon in the main editor.
+
 Some images from: https://github.com/msikma/PokeDings
 
 ## Project Structure

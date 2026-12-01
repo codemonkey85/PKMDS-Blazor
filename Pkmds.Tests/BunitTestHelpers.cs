@@ -98,9 +98,17 @@ internal class TestAppState : IAppState
 internal class TestRefreshService : IRefreshService
 {
     public int RefreshCount { get; private set; }
+    public bool NotifyBoxStateChanges { get; init; }
 
     public void Refresh() => RefreshCount++;
-    public void RefreshBoxState() { }
+    public void RefreshBoxState()
+    {
+        if (NotifyBoxStateChanges)
+        {
+            OnBoxStateChanged?.Invoke();
+        }
+    }
+
     public void RefreshPartyState() { }
     public void RefreshBoxAndPartyState() { }
     public void RefreshTheme(bool isDarkMode) { }

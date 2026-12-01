@@ -69,6 +69,11 @@ function pkmdsGetSlotDragSprite(slot) {
         return { image: highRes, bounds: highRes.getBoundingClientRect() };
     }
 
+    const overview = slot.querySelector('.slot-sprite-layer > img.pkm-sprite');
+    if (overview?.complete && overview.naturalWidth > 0) {
+        return { image: overview, bounds: overview.getBoundingClientRect() };
+    }
+
     const bundled = slot.querySelector('object.pkm-sprite');
     if (!bundled) return null;
     let image = slotDragImages.get(bundled);

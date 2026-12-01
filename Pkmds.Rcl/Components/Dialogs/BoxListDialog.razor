@@ -7,9 +7,10 @@
     <DialogContent>
         @if (AppState.SaveFile is { } saveFile)
         {
-            <div style="max-height: 80vh; overflow-y: auto;">
+            @* MudDialog already scrolls its content while keeping the title and actions visible. *@
+            <div @ref="boxList">
                 <MudGrid>
-                    @for (var i = 0; i < renderedBoxCount; i++)
+                    @for (var i = 0; i < saveFile.BoxCount; i++)
                     {
                         var boxIndex = i;
                         var boxName = saveFile is IBoxDetailNameRead r
@@ -22,7 +23,8 @@
                                  lg="3"
                                  @key="@boxIndex">
                             <MudPaper Outlined
-                                      Class="pa-2">
+                                      Class="pa-2"
+                                      data-box-index="@boxIndex">
                                 <div class="d-flex align-center justify-space-between mb-1">
                                     <MudText Typo="@Typo.subtitle2">
                                         @($"Box {boxIndex + 1}: {boxName}")
@@ -32,16 +34,19 @@
                                                    title="@($"Swap Box {boxIndex + 1} with Box {(boxIndex + 1) % saveFile.BoxCount + 1}")"
                                                    OnClick="@(() => SwapWithNext(boxIndex, saveFile.BoxCount))"/>
                                 </div>
-                                <BoxGrid BoxNumber="@boxIndex"/>
+                                @if (visibleBoxes.Contains(boxIndex))
+                                {
+                                    <BoxGrid BoxNumber="@boxIndex"
+                                             IsBoxOverview="true"
+                                             OverviewSelectedSlot="@(selection is { } current && current.Box == boxIndex ? current.Slot : null)"
+                                             OnOverviewSlotSelected="@SelectSlot"/>
+                                }
+                                else
+                                {
+                                    <div class="@BoxGrid.GetLayoutClass(saveFile.BoxSlotCount)"
+                                         aria-hidden="true"></div>
+                                }
                             </MudPaper>
-                        </MudItem>
-                    }
-                    @if (renderedBoxCount < saveFile.BoxCount)
-                    {
-                        <MudItem xs="12"
-                                 Class="d-flex justify-center pa-4">
-                            <MudProgressCircular Indeterminate
-                                                 Color="@Color.Primary"/>
                         </MudItem>
                     }
                 </MudGrid>
@@ -53,6 +58,12 @@
                    Variant="@Variant.Filled"
                    Color="@Color.Default">
             Close
+        </MudButton>
+        <MudButton OnClick="@OpenInEditorAsync"
+                   Disabled="@(GetSelectedPokemon(selection) is not { Species: > 0 })"
+                   Variant="@Variant.Filled"
+                   Color="@Color.Primary">
+            Open in Editor
         </MudButton>
     </DialogActions>
 </MudDialog>
