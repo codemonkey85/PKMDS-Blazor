@@ -32,7 +32,9 @@ const summary = [
     `Published: \`${manifest.revision}\``, `Upstream: \`${revision}\``, '',
     `Added: ${report.added.length}; changed: ${report.changed.length}; removed: ${report.removed.length}.`, '',
     ...changes.slice(0, 200).map(item => `- ${item.status}: \`${item.file}\``), '',
-    'The JSON artifact contains the complete list. Regenerate, review and publish a new collection before changing the app URL.',
+    changes.length
+        ? 'The JSON artifact contains the complete list. Regenerate, review and publish a new collection before changing the app URL.'
+        : 'No changes to sprite files used by the app.',
     'This check does not upload or delete assets.'
 ].join('\n') + '\n';
 const outputIndex = args.indexOf('--output');

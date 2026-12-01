@@ -50,6 +50,9 @@ jobs:
       - name: Verify local PKHeX reference selection
         run: node --test tools/tests/local-pkhex-reference.test.mjs
 
+      - name: Verify Gen V sprite allowlist
+        run: dotnet run tools/sprites/generate-gen5-sprite-paths.cs -- --verify
+
       - name: Build file-based data tools and check shared formatting
         run: |
           for tool in generate-descriptions generate-tm-data report-missing-descriptions scrape-pokemondb-descriptions; do

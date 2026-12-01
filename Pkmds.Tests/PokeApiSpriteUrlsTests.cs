@@ -116,7 +116,6 @@ public class PokeApiSpriteUrlsTests
     }
 
     [Theory]
-    [InlineData(GameVersion.BW, "generation-v/black-white", "png")]
     [InlineData(GameVersion.SH, "generation-viii/sword-shield", "webp")]
     [InlineData(GameVersion.SV, "generation-ix/scarlet-violet", "webp")]
     public void TeaPokemon_ResolvePhonyAndAntiqueGameSprites(GameVersion version, string directory, string extension)
@@ -144,6 +143,45 @@ public class PokeApiSpriteUrlsTests
             .Should().BeNull();
         PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Polteageist, 1, version: GameVersion.ZA)
             .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.W)]
+    [InlineData(GameVersion.BW)]
+    [InlineData(GameVersion.B2)]
+    [InlineData(GameVersion.W2)]
+    [InlineData(GameVersion.B2W2)]
+    [InlineData(GameVersion.Gen5)]
+    public void Gen5RejectsLaterSpeciesAndLaterForms(GameVersion version)
+    {
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Alcremie, 1, 1, version: version).Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Sinistea, version: version).Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Polteageist, 1, version: version).Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Zygarde, 5, isShiny: true, version: version)
+            .Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Charizard, 1, version: version).Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Basculin, 2, version: version).Should().BeNull();
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Arceus, 17, version: version).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(GameVersion.B, false)]
+    [InlineData(GameVersion.W, false)]
+    [InlineData(GameVersion.BW, false)]
+    [InlineData(GameVersion.B2, true)]
+    [InlineData(GameVersion.W2, true)]
+    [InlineData(GameVersion.B2W2, true)]
+    [InlineData(GameVersion.Gen5, true)]
+    public void Gen5KeepsAuthenticFormsInTheGamesTheyAppearedIn(GameVersion version, bool hasSequelForms)
+    {
+        const string gen5 = VersionsBaseUrl + "generation-v/black-white/";
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Basculin, 1, version: version)
+            .Should().Be(gen5 + "10016.png");
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Unown, 27, isShiny: true, version: version)
+            .Should().Be(gen5 + "shiny/201-question.png");
+        PokeApiSpriteUrls.GetPokeApiVersionSpriteUrl((ushort)Species.Tornadus, 1, isShiny: true, version: version)
+            .Should().Be(hasSequelForms ? gen5 + "shiny/10019.png" : null);
     }
 
     [Theory]

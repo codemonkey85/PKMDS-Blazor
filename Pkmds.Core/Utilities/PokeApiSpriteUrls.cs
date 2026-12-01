@@ -676,6 +676,19 @@ public static class PokeApiSpriteUrls
             return null;
         }
 
+        // The upstream Black/White directory also hosts retro-style art of later Pokémon.
+        // Check the original form before applying any filename aliases.
+        var gen5Table = version switch
+        {
+            GameVersion.B or GameVersion.W or GameVersion.BW => (IPersonalTable)PersonalTable.BW,
+            GameVersion.B2 or GameVersion.W2 or GameVersion.B2W2 or GameVersion.Gen5 => PersonalTable.B2W2,
+            _ => null
+        };
+        if (gen5Table is not null && !gen5Table.IsPresentInGame(species, form))
+        {
+            return null;
+        }
+
         // Totem forms: map to their base regional/standard form for CDN sprite lookup.
         // e.g. Totem Raticate-Alola (form 2) → Raticate-Alola (form 1).
         if (FormInfo.HasTotemForm(species) && FormInfo.IsTotemForm(species, form))
@@ -701,11 +714,10 @@ public static class PokeApiSpriteUrls
             : string.Empty;
         var canUseFemale = HasFemaleGameSprite(version);
         var isSwordShieldOrScarletViolet = set.Path is "generation-viii/sword-shield" or "generation-ix/scarlet-violet";
-        var isBlackWhiteSet = set.Path == "generation-v/black-white";
 
         if (species == (ushort)Species.Alcremie)
         {
-            if (!isSwordShieldOrScarletViolet && !isBlackWhiteSet)
+            if (!isSwordShieldOrScarletViolet)
             {
                 return null;
             }
@@ -730,7 +742,7 @@ public static class PokeApiSpriteUrls
         // Antique Sinistea and Polteageist use named game sprites, with no HOME equivalent.
         if (form == 1 && species is ((ushort)Species.Sinistea or (ushort)Species.Polteageist))
         {
-            return isSwordShieldOrScarletViolet || isBlackWhiteSet
+            return isSwordShieldOrScarletViolet
                 ? $"{baseUrl}{spritePrefix}{species}-antique.{fileExtension}"
                 : null;
         }
