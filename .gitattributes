@@ -5,6 +5,7 @@
 
 # Reproducible sprite inventory; review the publisher and collection summary.
 tools/data/sprite-collection.json linguist-generated=true
+tools/data/gen5-sprite-paths.txt linguist-generated=true
 
 ###############################################################################
 # Set default behavior for command prompt diff.
