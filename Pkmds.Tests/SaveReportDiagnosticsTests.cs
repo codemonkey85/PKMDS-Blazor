@@ -6,26 +6,28 @@ public sealed class SaveReportDiagnosticsTests
     public void Capture_Black2WithValidChecksums_CountsOutOfRangeValuesWithoutEditing()
     {
         var save = BlankSaveFile.Get(GameVersion.B2, "TEST", LanguageID.English);
+        // Keep the deliberately invalid field values while writing valid entity checksums.
+        var checksumOnly = EntityImportSettings.FromFlags(EntityImportFlags.Checksum);
         save.SetPartySlotAtIndex(new PK5
         {
             Species = (ushort)Species.Lucario,
             Nature = (Nature)255,
             Version = GameVersion.B2,
-        }, 0, EntityImportSettings.None);
+        }, 0, checksumOnly);
         save.SetBoxSlotAtIndex(new PK5
         {
             Species = (ushort)Species.Riolu,
             Nature = Nature.Random,
             Move1 = ushort.MaxValue,
             Version = GameVersion.B2,
-        }, 0, 0, EntityImportSettings.None);
+        }, 0, 0, checksumOnly);
         save.SetBoxSlotAtIndex(new PK5
         {
             Species = (ushort)Species.Lucario,
             Nature = Nature.Quirky,
             Ability = byte.MaxValue,
             Version = GameVersion.B2,
-        }, 0, 1, EntityImportSettings.None);
+        }, 0, 1, checksumOnly);
         var bytes = save.Write().ToArray();
         var original = new SAV5B2W2((byte[])bytes.Clone());
 

@@ -341,8 +341,10 @@ public sealed class TrainerAuditTests
             OriginalTrainerName = save.OT,
             OriginalTrainerGender = save.Gender,
         };
-        save.SetBoxSlotAtIndex(matching, 0, 0, EntityImportSettings.None);
-        save.SetBoxSlotAtIndex(other, 0, 1, EntityImportSettings.None);
+        var checksumOnly = EntityImportSettings.FromFlags(EntityImportFlags.Checksum);
+        save.SetPartySlotAtIndex(matching.Clone(), 0, checksumOnly);
+        save.SetBoxSlotAtIndex(matching, 0, 0, checksumOnly);
+        save.SetBoxSlotAtIndex(other, 0, 1, checksumOnly);
         var otherBytes = save.GetBoxSlotAtIndex(0, 1).Data.ToArray();
         var captures = save.GetRecord(7);
         await using var context = CreateContext(save);
@@ -350,7 +352,12 @@ public sealed class TrainerAuditTests
         var tab = context.Render<TrainerInfoTab>();
         var name = tab.FindComponents<MudTextField<string>>().Single(c => c.Instance.Label == "Name");
         await tab.InvokeAsync(() => name.Instance.ValueChanged.InvokeAsync("NEW"));
-        save.GetBoxSlotAtIndex(0, 0).OriginalTrainerName.Should().Be("NEW");
+        var updatedParty = save.GetPartySlotAtIndex(0);
+        var updatedBox = save.GetBoxSlotAtIndex(0, 0);
+        updatedParty.OriginalTrainerName.Should().Be("NEW");
+        updatedParty.ChecksumValid.Should().BeTrue();
+        updatedBox.OriginalTrainerName.Should().Be("NEW");
+        updatedBox.ChecksumValid.Should().BeTrue();
         save.GetBoxSlotAtIndex(0, 1).Data.ToArray().Should().Equal(otherBytes);
         save.GetRecord(7).Should().Be(captures);
     }
