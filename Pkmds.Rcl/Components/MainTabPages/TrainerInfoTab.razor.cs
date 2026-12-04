@@ -391,6 +391,9 @@ public partial class TrainerInfoTab : IDisposable
         Func<PKM, bool> isOtMatch, Action<PKM> otMutate,
         Func<PKM, bool>? isHtMatch = null, Action<PKM>? htMutate = null)
     {
+        // PKHeX's verbatim writes no longer refresh checksums. Refresh them after
+        // changing trainer data without adapting the Pokémon or updating save records.
+        var checksumOnly = EntityImportSettings.FromFlags(EntityImportFlags.Checksum);
         for (var i = 0; i < saveFile.PartyCount; i++)
         {
             var pkm = saveFile.TryGetPartySlot(i);
@@ -399,7 +402,7 @@ public partial class TrainerInfoTab : IDisposable
                 continue;
             }
 
-            saveFile.SetPartySlotAtIndex(pkm, i, EntityImportSettings.None);
+            saveFile.SetPartySlotAtIndex(pkm, i, checksumOnly);
         }
 
         for (var box = 0; box < saveFile.BoxCount; box++)
@@ -412,7 +415,7 @@ public partial class TrainerInfoTab : IDisposable
                     continue;
                 }
 
-                saveFile.SetBoxSlotAtIndex(pkm, box, slot, EntityImportSettings.None);
+                saveFile.SetBoxSlotAtIndex(pkm, box, slot, checksumOnly);
             }
         }
     }
