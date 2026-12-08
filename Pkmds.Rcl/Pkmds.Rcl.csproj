@@ -15,6 +15,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" VersionOverride="11.0.1" />
         <PackageReference Include="MudBlazor"/>
         <PackageReference Include="KristofferStrube.Blazor.FileSystemAccess"/>
         <PackageReference Include="Serilog.Extensions.Logging"/>
