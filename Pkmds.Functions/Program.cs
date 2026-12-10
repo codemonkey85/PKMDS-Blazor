@@ -3,6 +3,8 @@ var builder = FunctionsApplication.CreateBuilder(args);
 builder.ConfigureFunctionsWebApplication();
 
 builder.Services
+    .AddHttpClient<LegalityAssistantModel>(client => client.Timeout = TimeSpan.FromSeconds(25))
+    .Services
     .AddSingleton<IGitHubService, GitHubService>()
     .AddSingleton<IBlobService, BlobService>()
     .AddCors(options => options.AddDefaultPolicy(policy => policy

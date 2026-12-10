@@ -55,6 +55,22 @@ services
     .AddScoped<IBankService, BankService>()
     .AddScoped<IBackupService, BackupService>();
 
+// The prototype is only available on loopback, even if local settings get published.
+if (new Uri(builder.HostEnvironment.BaseAddress).IsLoopback)
+{
+    switch (builder.Configuration["LegalityAssistant:Mode"])
+    {
+        case "Demo":
+            services.AddSingleton<ILegalityAssistantService, DemoLegalityAssistantService>();
+            break;
+        case "Azure" when Uri.TryCreate(builder.Configuration["LegalityAssistant:FunctionUrl"], UriKind.Absolute,
+            out var endpoint) && endpoint.IsLoopback && endpoint.Scheme is "http" or "https":
+            services.AddSingleton<ILegalityAssistantService>(sp =>
+                new AzureLegalityAssistantService(sp.GetRequiredService<HttpClient>(), endpoint));
+            break;
+    }
+}
+
 var app = builder.Build();
 
 // IMPORTANT: Replace PKHeX.Core's cryptography providers with JavaScript-based implementations

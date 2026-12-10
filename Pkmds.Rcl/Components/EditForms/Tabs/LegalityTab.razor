@@ -220,6 +220,12 @@
                 </MudStack>
             }
 
+            @if (Pokemon is PK9 { Species: > 0 } draft && analysis.Parsed && AppState.SaveFile is SAV9SV)
+            {
+                <LegalityAssistantPanel Pokemon="@draft"
+                                        OnApply="@OnPokemonLegalized"/>
+            }
+
             <MudExpansionPanels>
                 <MudExpansionPanel Text="Full Legality Report">
                     @if (IsFishy)

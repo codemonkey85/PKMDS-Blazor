@@ -1,0 +1,78 @@
+@namespace Pkmds.Rcl.Components.EditForms.Tabs
+@using Pkmds.Core.LegalityAssistant
+@implements IDisposable
+
+@if (Assistant is not null)
+{
+    <MudPaper Outlined Class="pa-3">
+        <MudStack Spacing="2">
+            <MudText Typo="@Typo.subtitle2">Legality assistant</MudText>
+            @if (!enabled)
+            {
+                <MudText Typo="@Typo.body2">
+                    @(Assistant.UsesCloud
+                        ? "Azure receives your request, game, species, form, shiny status and legality codes. Your save file, trainer data and Bank stay here. Leave personal details out of your request."
+                        : "Local demo. Try an explanation or preview a fix with PKHeX. Nothing is sent.")
+                </MudText>
+                <MudButton Variant="@Variant.Outlined" Color="@Color.Primary" Class="align-self-start"
+                           OnClick="@(() => enabled = true)">Try the assistant</MudButton>
+            }
+            else
+            {
+                <MudTextField T="@string" Label="What would you like to check?"
+                              Placeholder="Preview a fix without changing where I caught it"
+                              Variant="@Variant.Outlined" Lines="2" MaxLength="@LegalityAssistantRequest.MaxPromptLength"
+                              Disabled="@IsBusy" Immediate @bind-Value="@prompt" @bind-Value:after="@ClearResult"/>
+                <MudStack Row Wrap="@Wrap.Wrap" Spacing="1">
+                    <MudCheckBox T="@bool" @bind-Value="@keepShiny" @bind-Value:after="@ClearResult"
+                                 Disabled="@IsBusy" Label="Keep shiny status"/>
+                    <MudCheckBox T="@bool" @bind-Value="@keepLocation" @bind-Value:after="@ClearResult"
+                                 Disabled="@IsBusy" Label="Keep met location and origin game"/>
+                </MudStack>
+                <MudStack Row Wrap="@Wrap.Wrap" Spacing="1">
+                    <MudButton Variant="@Variant.Filled" Color="@Color.Primary" OnClick="@AskAsync"
+                               Disabled="@(IsBusy || string.IsNullOrWhiteSpace(prompt))">
+                        @(IsBusy ? "Checking…" : Assistant.UsesCloud ? "Ask assistant" : "Run demo")
+                    </MudButton>
+                    <MudButton OnClick="@TurnOff">Turn off assistant</MudButton>
+                </MudStack>
+
+                <div aria-live="polite">
+                    @if (explanation is not null)
+                    {
+                        <MudText Typo="@Typo.body2">@explanation</MudText>
+                    }
+                    @if (notice is not null)
+                    {
+                        <MudAlert Severity="@noticeSeverity" Dense Class="mt-2">@notice</MudAlert>
+                    }
+                </div>
+
+                @if (preview is { } result && IsCurrent())
+                {
+                    <MudText Typo="@Typo.subtitle2">Verified preview · @result.Changes.Count changes</MudText>
+                    @if (!result.Changes.IsEmpty)
+                    {
+                        <MudSimpleTable Dense Style="max-width: 100%; overflow-x: auto;">
+                            <thead>
+                                <tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var change in result.Changes.Changes)
+                                {
+                                    <tr><th scope="row">@change.FieldLabel</th><td>@change.OldValue</td><td>@change.NewValue</td></tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+                    @if (result.CanApply)
+                    {
+                        <MudButton Variant="@Variant.Outlined" Color="@Color.Primary" Class="align-self-start"
+                                   OnClick="@ApplyAsync">Apply to editor draft</MudButton>
+                        <MudText Typo="@Typo.caption">Use the editor’s Save button when you’re ready to update your save.</MudText>
+                    }
+                }
+            }
+        </MudStack>
+    </MudPaper>
+}
