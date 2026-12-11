@@ -96,12 +96,13 @@ public partial class TradePane : RefreshAwareComponent
                 return null;
             }
 
-            if (SelectedPartySlot is { } partySlot && partySlot < sav.PartyCount)
+            if (SelectedPartySlot is { } partySlot && (uint)partySlot < (uint)sav.PartyCount)
             {
                 return sav.TryGetPartySlot(partySlot);
             }
 
-            if (SelectedBox is { } boxNum && SelectedBoxSlot is { } boxSlot)
+            if (SelectedBox is { } boxNum && SelectedBoxSlot is { } boxSlot &&
+                sav.IsBoxSlotInRange(boxNum, boxSlot))
             {
                 return sav.GetBoxSlotAtIndex(boxNum, boxSlot);
             }

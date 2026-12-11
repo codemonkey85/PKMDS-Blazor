@@ -365,7 +365,7 @@ public partial class TradeTab : RefreshAwareComponent
 
         var boxSel = fromA ? AppState.SelectedBoxNumber : AppState.SelectedBoxNumberB;
         var boxSlotSel = fromA ? AppState.SelectedBoxSlotNumber : AppState.SelectedBoxSlotNumberB;
-        if (boxSel is not { } selBox || boxSlotSel is not { } selSlot || sav.BoxCount <= 0)
+        if (boxSel is not { } selBox || boxSlotSel is not { } selSlot || !sav.IsBoxSlotInRange(selBox, selSlot))
         {
             return false;
         }
@@ -434,7 +434,7 @@ public partial class TradeTab : RefreshAwareComponent
         slotNumber = -1;
 
         var partySel = fromA ? AppState.SelectedPartySlotNumber : AppState.SelectedPartySlotNumberB;
-        if (partySel is { } partySlot && partySlot <= destSave.PartyCount && partySlot < 6)
+        if (partySel is { } partySlot && partySlot is >= 0 and < 6 && partySlot <= destSave.PartyCount)
         {
             isParty = true;
             slotNumber = partySlot;
@@ -443,7 +443,7 @@ public partial class TradeTab : RefreshAwareComponent
 
         var boxSel = fromA ? AppState.SelectedBoxNumber : AppState.SelectedBoxNumberB;
         var boxSlotSel = fromA ? AppState.SelectedBoxSlotNumber : AppState.SelectedBoxSlotNumberB;
-        if (boxSel is not { } selBox || boxSlotSel is not { } selSlot || destSave.BoxCount <= 0)
+        if (boxSel is not { } selBox || boxSlotSel is not { } selSlot || !destSave.IsBoxSlotInRange(selBox, selSlot))
         {
             return false;
         }

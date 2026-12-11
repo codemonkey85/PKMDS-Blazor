@@ -112,6 +112,44 @@ public class LegalizationOutcomeTests
         }
     }
 
+    [Fact]
+    public async Task ReportBatchDisposalCancelsPendingResultWithoutWriting()
+    {
+        var save = new SAV3E();
+        ParseSettings.InitFromSaveFileData(save);
+        save.SetBoxSlotAtIndex(new PK3 { Species = (ushort)Species.Pikachu }, 0, 0, EntityImportSettings.None);
+        var original = save.Data.ToArray();
+        var state = new TestAppState { SaveFile = save };
+        var refresh = new TestRefreshService();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new FixedLegalizationService(
+            new LegalizationSuccess(new PK3 { Species = (ushort)Species.Raichu }), resume.Task);
+        var app = new AppService(state, refresh, service);
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        ctx.Services.AddSingleton<ILegalizationService>(service);
+        ctx.Render<MudPopoverProvider>();
+        var cut = ctx.Render<LegalityReportTab>();
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Run Legality Report")
+            .ClickAsync(new MouseEventArgs());
+
+        var batch = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Legalize All Illegal")
+            .ClickAsync(new MouseEventArgs());
+        try
+        {
+            var token = await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+            await ctx.DisposeComponentsAsync();
+            token.IsCancellationRequested.Should().BeTrue();
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        await batch;
+        save.Data.ToArray().Should().Equal(original);
+        ctx.Services.GetRequiredService<ISnackbar>().ShownSnackbars.Should().BeEmpty();
+    }
+
     private static LegalizationOutcome Outcome(string kind, PKM pokemon, LegalizationChanges? changes = null) => kind switch
     {
         "success" => new LegalizationSuccess(pokemon),
@@ -123,15 +161,22 @@ public class LegalizationOutcomeTests
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
-    private sealed class FixedLegalizationService(LegalizationOutcome outcome) : ILegalizationService
+    private sealed class FixedLegalizationService(LegalizationOutcome outcome, Task? resume = null) : ILegalizationService
     {
         internal int LegalizeCalls { get; private set; }
+        internal TaskCompletionSource<CancellationToken> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<LegalizationOutcome> LegalizeAsync(PKM pk, SaveFile sav, IProgress<string>? progress = null,
+        public async Task<LegalizationOutcome> LegalizeAsync(PKM pk, SaveFile sav, IProgress<string>? progress = null,
             CancellationToken ct = default, int? timeoutSeconds = null)
         {
             LegalizeCalls++;
-            return Task.FromResult(outcome);
+            Started.TrySetResult(ct);
+            if (resume is not null)
+            {
+                await resume;
+            }
+
+            return outcome;
         }
 
         public Task<LegalizationOutcome> GenerateFromSetAsync(ShowdownSet set, SaveFile sav,

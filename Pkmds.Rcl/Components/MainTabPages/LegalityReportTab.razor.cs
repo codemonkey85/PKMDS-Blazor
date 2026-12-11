@@ -32,7 +32,7 @@ public partial class LegalityReportTab : RefreshAwareComponent
 
     private async Task LegalizeAllAsync()
     {
-        if (AppState.SaveFile is not { } saveFile)
+        if (isLegalizing || AppState.SaveFile is not { } saveFile)
         {
             return;
         }
@@ -51,9 +51,8 @@ public partial class LegalityReportTab : RefreshAwareComponent
             return;
         }
 
-        legalizeCts?.Dispose();
-        legalizeCts = new CancellationTokenSource();
-        var ct = legalizeCts.Token;
+        using var cts = new CancellationTokenSource();
+        legalizeCts = cts;
 
         // Drop any diffs from a prior run — they don't apply once we re-legalize.
         changesByLocation.Clear();
@@ -61,8 +60,23 @@ public partial class LegalityReportTab : RefreshAwareComponent
         isLegalizing = true;
         legalizationPercent = 0;
         legalizationStatusText = $"Legalizing 0/{targets.Count}…";
-        StateHasChanged();
+        try
+        {
+            StateHasChanged();
+            await LegalizeTargetsAsync(targets, saveFile, cts.Token);
+        }
+        finally
+        {
+            isLegalizing = false;
+            legalizationStatusText = string.Empty;
+            legalizationPercent = 0;
+            legalizeCts = null;
+            RefreshService.Refresh();
+        }
+    }
 
+    private async Task LegalizeTargetsAsync(List<LegalityReportEntry> targets, SaveFile saveFile, CancellationToken ct)
+    {
         await Task.Yield();
 
         var successCount = 0;
@@ -121,6 +135,12 @@ public partial class LegalityReportTab : RefreshAwareComponent
                 failureCount++;
                 processed++;
                 continue;
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                cancelled = true;
+                break;
             }
 
             processed++;
@@ -200,8 +220,12 @@ public partial class LegalityReportTab : RefreshAwareComponent
             }
         }
 
-        legalizationPercent = 100;
-        StateHasChanged();
+        // Disposal clears the field and cancels the operation. The running handler still
+        // owns the source until it has finished observing cancellation.
+        if (legalizeCts is null)
+        {
+            return;
+        }
 
         var summary = BuildLegalizeSummary(targets.Count, processed, successCount, fishyCount, failureCount, cancelled);
         Snackbar.Add(summary.Message, summary.Severity);
@@ -222,14 +246,6 @@ public partial class LegalityReportTab : RefreshAwareComponent
                 Haptics.Confirm();
             }
         }
-
-        isLegalizing = false;
-        legalizationStatusText = string.Empty;
-        legalizationPercent = 0;
-        legalizeCts.Dispose();
-        legalizeCts = null;
-
-        RefreshService.Refresh();
     }
 
     private void CancelLegalizeAll() => legalizeCts?.Cancel();
@@ -280,7 +296,6 @@ public partial class LegalityReportTab : RefreshAwareComponent
         if (disposing)
         {
             legalizeCts?.Cancel();
-            legalizeCts?.Dispose();
             legalizeCts = null;
         }
 
