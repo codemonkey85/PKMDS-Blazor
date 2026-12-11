@@ -93,6 +93,9 @@ public static class SaveFileExtensions
         }
     }
 
+    public static bool IsBoxSlotInRange(this SaveFile sav, int box, int slot) =>
+        (uint)box < (uint)sav.BoxCount && (uint)slot < (uint)sav.BoxSlotCount;
+
     /// <summary>
     /// Reads a party slot, returning <see langword="null" /> instead of throwing when the slot
     /// cannot be read. Mainline saves return a blank Pokémon for empty slots, but LGPE (SAV7b)

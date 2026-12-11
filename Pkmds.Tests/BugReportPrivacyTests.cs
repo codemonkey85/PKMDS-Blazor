@@ -24,6 +24,7 @@ public sealed class BugReportPrivacyTests
         dialog.Should().Contain("Allow maintainers to email me about this report");
         dialog.Should().Contain("Contact email (private)");
         dialog.Should().Contain("posted publicly to GitHub");
+        dialog.Should().Contain("along with whether you submitted a contact email or a save");
         dialog.Should().Contain("Save-file attachments are private");
         dialog.Should().NotContain("Label=\"Name\"");
         dialog.Should().NotContain("filename and extension");
@@ -46,6 +47,10 @@ public sealed class BugReportPrivacyTests
         function.Should().Contain("contactOptIn");
         function.Should().Contain("GetSafeReportedSaveSource");
         function.Should().Contain("attachmentStored");
+        function.Should().Contain("**Contact email submitted:** {(contactOptIn ? \"Yes\" : \"No\")}");
+        function.Should().Contain("**Save file submitted:** {(saveFile is { Length: > 0 } ? \"Yes\" : \"No\")}");
+        function.Should().NotContain("{contactEmail}");
+        function.Should().NotContain("{saveFile.FileName}");
         function.Should().Contain("stored privately for designated maintainers");
         storage.Should().NotContain("GenerateSasUri");
         storage.Should().Contain("contacts/open/{issueNumber}.json");

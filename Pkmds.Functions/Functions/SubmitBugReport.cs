@@ -33,6 +33,7 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
 
         var contactOptIn = bool.TryParse(form["contactOptIn"], out var parsedContactOptIn) && parsedContactOptIn;
         var contactEmail = contactOptIn ? form["contactEmail"].ToString().Trim() : string.Empty;
+        var saveFile = form.Files["saveFile"];
         var category = form["category"].ToString().Trim();
         var appVersion = form["appVersion"].ToString().Trim();
         var pkhexVersion = form["pkhexVersion"].ToString().Trim();
@@ -153,7 +154,9 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
             (string.IsNullOrWhiteSpace(pkhexVersion)
                 ? string.Empty
                 : $"**PKHeX.Core version:** {pkhexVersion}\n") +
-            $"**User agent:** {userAgent}" +
+            $"**User agent:** {userAgent}\n\n" +
+            $"- **Contact email submitted:** {(contactOptIn ? "Yes" : "No")}\n" +
+            $"- **Save file submitted:** {(saveFile is { Length: > 0 } ? "Yes" : "No")}" +
             saveFileSection +
             detailsSection;
 
@@ -186,16 +189,8 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
             }
         }
 
-        var saveFile = form.Files["saveFile"];
         var attachmentStored = saveFile is not { Length: > 0 };
-        if (saveFile is not { Length: > 0 })
-        {
-            return new ObjectResult(new { issueNumber, issueUrl, contactStored, attachmentStored })
-            {
-                StatusCode = StatusCodes.Status201Created,
-            };
-        }
-
+        if (saveFile is { Length: > 0 })
         {
             if (saveFile.Length > MaxSaveFileSizeBytes)
             {
@@ -213,24 +208,34 @@ public class SubmitBugReport(IGitHubService gitHubService, IBlobService blobServ
                 {
                     logger.LogError(ex, "Failed to upload save file for issue #{IssueNumber}", issueNumber);
                 }
+            }
+        }
 
-                if (attachmentStored)
-                {
-                    try
-                    {
-                        await gitHubService.AddCommentAsync(issueNumber,
-                            "📎 A save-file attachment was stored privately for designated maintainers. " +
-                            "It will be deleted when this issue closes or after 30 days, whichever comes first.");
-                    }
-                    catch (Exception ex)
-                    {
-                        // Storage succeeded, so the attachment result remains true. The user-facing
-                        // response reports whether their private bytes were retained, independently
-                        // of this best-effort maintainer notification.
-                        logger.LogWarning(ex,
-                            "Stored a private attachment but failed to comment on issue #{IssueNumber}", issueNumber);
-                    }
-                }
+        var storageStatus = new List<string>(2);
+        if (contactOptIn)
+        {
+            storageStatus.Add(contactStored
+                ? "The contact email was stored privately for designated maintainers."
+                : "The submitted contact email could not be stored.");
+        }
+
+        if (saveFile is { Length: > 0 })
+        {
+            storageStatus.Add(attachmentStored
+                ? "📎 A save-file attachment was stored privately for designated maintainers. " +
+                  "It will be deleted when this issue closes or after 30 days, whichever comes first."
+                : "The submitted save-file attachment could not be stored.");
+        }
+
+        if (storageStatus.Count > 0)
+        {
+            try
+            {
+                await gitHubService.AddCommentAsync(issueNumber, string.Join("\n\n", storageStatus));
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to comment with private storage status on issue #{IssueNumber}", issueNumber);
             }
         }
 
