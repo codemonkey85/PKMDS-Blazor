@@ -1,5 +1,3 @@
-using Pkmds.Rcl.Help;
-
 namespace Pkmds.Rcl.Components.Layout;
 
 public partial class MainLayout : IDisposable
@@ -331,42 +329,6 @@ public partial class MainLayout : IDisposable
         }
     }
 
-    private async Task ShowWorkflowHelpDialog()
-    {
-        var parameters = new DialogParameters<WorkflowHelpDialog>
-        {
-            { x => x.CanNavigate, (Func<HelpNavigationAction, bool>)CanOpenHelpDestination }
-        };
-        var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Small);
-        var dialog = await DialogService.ShowAsync<WorkflowHelpDialog>("PKMDS Help", parameters, options);
-        if (await dialog.Result is not { Canceled: false, Data: HelpNavigationAction action })
-        {
-            return;
-        }
-
-        // The save/host may have changed since the guide was rendered.
-        if (!CanOpenHelpDestination(action))
-        {
-            Snackbar.Add("This destination is no longer available.", Severity.Info);
-            return;
-        }
-
-        await (action switch
-        {
-            HelpNavigationAction.OpenLoadSaveDialog => ShowLoadSaveFileDialog(),
-            HelpNavigationAction.OpenBackupManager => ShowBackupManagerDialog(),
-            HelpNavigationAction.OpenShowdownImport => ImportFromShowdown(),
-            _ => throw new ArgumentOutOfRangeException(nameof(action))
-        });
-    }
-
-    private bool CanOpenHelpDestination(HelpNavigationAction action) => action switch
-    {
-        HelpNavigationAction.OpenLoadSaveDialog or HelpNavigationAction.OpenBackupManager => !HostService.IsEmbedded,
-        HelpNavigationAction.OpenShowdownImport => AppState.SaveFile is not null,
-        _ => false
-    };
-
     private async Task ShowAboutDialog()
     {
         var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Small);
@@ -605,7 +567,558 @@ public partial class MainLayout : IDisposable
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error reading save file: {FileName}", selectedFile.Name);
-            await DialogService.ShowMessageBoxAsync("Error", $"{ex.Message}{Environme…6466 tokens truncated…xSlot():
+            await DialogService.ShowMessageBoxAsync("Error", $"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+            return;
+        }
+
+        AppService.ClearSelection();
+        ParseSettings.ClearActiveTrainer();
+        AppState.SaveFile = null;
+        AppState.SaveArchiveContext = null;
+        AppState.ShowProgressIndicator = true;
+
+        // Now broadcast the state flip so SaveFileComponent's skeleton paints, then yield via
+        // Task.Delay(1) (Task.Yield doesn't cooperate in WASM — stays on the same JS macrotask)
+        // so the browser actually renders the skeleton before parse + auto-backup pin the thread.
+        RefreshService.Refresh();
+        await Task.Delay(1);
+
+        try
+        {
+            var originalData = data.ToArray();
+            // SaveFileLoader captures supported ZIP wrappers before delegating
+            // to SaveUtil.TryGetSaveFile for raw saves. The ordering matters: PKHeX's built-in
+            // ZipReader would otherwise recognise the archive by its inner `main` entry and unwrap
+            // it invisibly, so archiveContext would never be set and export would silently produce
+            // raw bytes under a ZIP filename (see issues #750 and #1131-#1133).
+            if (SaveFileLoader.TryLoad(data, selectedFile.Name, out var saveFile, out var archiveContext))
+            {
+                if (!await SaveVersionResolver.ResolveAmbiguousVersionAsync(saveFile, DialogService))
+                {
+                    AppState.ShowProgressIndicator = false;
+                    return;
+                }
+
+                if (!saveFile.IsSupportedForEditing(out var unsupportedReason))
+                {
+                    Logger.LogWarning("Save file rejected (unsupported format/ROM hack): {FileName}", selectedFile.Name);
+                    await DialogService.ShowMessageBoxAsync("Unsupported save file", unsupportedReason);
+                    AppState.ShowProgressIndicator = false;
+                    return;
+                }
+
+                AppState.OriginalSaveFileBytes = originalData;
+                if (archiveContext is not null)
+                {
+                    AppState.SaveArchiveContext = archiveContext;
+                    Logger.LogInformation(
+                        "Loaded save archive ({ArchiveKind}); entry: {EntryPath}",
+                        archiveContext.Kind,
+                        archiveContext.SaveEntryPath);
+                    if (archiveContext.IsManicEmu)
+                    {
+                        Snackbar.Add(
+                            "Manic EMU save archive detected — export will rebuild the ZIP for seamless re-import.",
+                            Severity.Info);
+                    }
+                }
+
+                FinishLoadingSaveFile(saveFile, selectedFile.Name);
+            }
+            else
+            {
+                Logger.LogError("Failed to load save file: {FileName} - Invalid save file format", selectedFile.Name);
+
+                const string message =
+                    "The selected save file is invalid. If this save file came from a ROM hack, it is not supported. Otherwise, try saving in-game and re-exporting / re-uploading the save file.";
+                await DialogService.ShowMessageBoxAsync("Error", message);
+                AppState.ShowProgressIndicator = false;
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading save file: {FileName}", selectedFile.Name);
+            await DialogService.ShowMessageBoxAsync("Error", $"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+        }
+
+        if (AppState.SaveFile is null)
+        {
+            AppState.ShowProgressIndicator = false;
+            return;
+        }
+
+        // Auto-backup on successful load (non-fatal).
+        // Use SaveFile.Write() to get properly serialized bytes — the original `data` array
+        // may have been mutated in-place by decryption (e.g. SwishCrypto for Gen 8-9 saves),
+        // making the raw array unparseable by TryGetSaveFile on restore.
+        // For Manic EMU saves, rebuild the ZIP so that restore and export round-trip correctly
+        // (exporting raw save bytes would produce a file Manic EMU can't re-import).
+        if (SettingsService.Settings.IsAutoBackupEnabled)
+        {
+            try
+            {
+                AppState.SaveFile.PrepareForExport();
+                var rawSave = AppState.SaveFile.Write().ToArray();
+                var backupBytes = AppState.SaveArchiveContext is not null
+                    ? SaveArchiveHelper.RebuildZip(AppState.SaveArchiveContext, rawSave)
+                    : rawSave;
+                await BackupService.CreateBackupAsync(
+                    backupBytes, AppState.SaveFile, selectedFile.Name,
+                    isManicEmu: AppState.SaveArchiveContext?.IsManicEmu == true, source: "auto");
+                await BackupService.EnforceRetentionAsync(SettingsService.Settings.MaxBackupCount);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Auto-backup failed for {FileName}", selectedFile.Name);
+            }
+        }
+
+        AppState.ShowProgressIndicator = false;
+        RefreshService.RefreshBoxAndPartyState();
+        Haptics.Success();
+    }
+
+    private void FinishLoadingSaveFile(SaveFile saveFile, string? fileName = null)
+    {
+        // Call InitFromSaveFileData to set ParseSettings.ActiveTrainer to the loaded save file.
+        // This enables per-Pokémon handler state validation in HistoryVerifier.VerifyHandlerState,
+        // matching PKHeX WinForms behaviour and preventing false-positive legality errors on
+        // Pokémon whose OT matches the loaded trainer (e.g. BDSP Palkia).
+        //
+        // InitFromSaveFileData also sets AllowGBCartEra based on SAV1/SAV2.IsVirtualConsole,
+        // which gates AllowGBEraEvents (Nintendo Event Mew, GS Ball Celebi, etc.) and
+        // AllowGBStadium2. Physical Gen 1/2 saves correctly get AllowGBCartEra = true;
+        // VC saves (filename "sav*.dat") get false. Renamed VC saves may be misidentified as
+        // physical cartridge saves — that is a PKHeX bug tracked at
+        // https://github.com/kwsch/PKHeX/issues/4734 and is not something we work around here,
+        // as doing so breaks legitimate GB era events on real physical cartridge saves.
+        ParseSettings.InitFromSaveFileData(saveFile);
+        AppState.SaveFile = saveFile;
+        AppState.SaveFileName = fileName;
+        AppState.BoxEdit?.LoadBox(saveFile.CurrentBox);
+        Logger.LogInformation("Successfully loaded save file: {SaveType}, Generation: {Generation}",
+            saveFile.GetType().Name, saveFile.Generation);
+    }
+
+    private static string EnsureExtension(string fileName, string extension)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            fileName = "save";
+        }
+
+        // No real extension to enforce (e.g. the original save had none, like "violet_main").
+        // Return the name untouched instead of appending a bare "." — that produced download
+        // names like "violet_main." with a trailing dot.
+        if (string.IsNullOrWhiteSpace(extension) || extension == ".")
+        {
+            return fileName;
+        }
+
+        extension = extension.StartsWith('.')
+            ? extension
+            : $".{extension}";
+
+        return fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+            ? fileName
+            : $"{fileName}{extension}";
+    }
+
+    private async Task ExportSaveFile()
+    {
+        if (AppState.SaveFile is null)
+        {
+            Logger.LogWarning("Attempted to export save file but no save file is loaded");
+            return;
+        }
+
+        // Warn if the user has edits in the Pokémon editor that haven't been written
+        // back to a slot — exporting now would produce a save file without those edits.
+        if (!await UnsavedChangesGuard.ConfirmAsync(
+                AppService,
+                DialogService,
+                "You have unsaved changes to a Pokémon. Save them to the slot before exporting, or export without those changes?",
+                saveText: "Save & Export",
+                discardText: "Export Anyway",
+                snackbar: Snackbar))
+        {
+            return;
+        }
+
+        Logger.LogInformation("Exporting save file");
+        AppState.ShowProgressIndicator = true;
+
+        try
+        {
+            if (AppState.SaveFile.PrepareForExport())
+            {
+                RefreshService.RefreshBoxAndPartyState();
+            }
+
+            var rawSaveBytes = AppState.SaveFile.Write().ToArray();
+            // Prefer AppState.SaveFileName — it's set consistently by both the upload path and
+            // the restore-from-backup path, whereas browserLoadSaveFile?.Name is null whenever
+            // the save wasn't loaded via the file picker (e.g. restored from a backup entry).
+            // Without this fallback, Manic EMU saves loaded from backup would lose the
+            // ".3ds.sav" compound extension on re-export.
+            var originalName = AppState.SaveFileName ?? browserLoadSaveFile?.Name;
+
+            // If the save was loaded from an archive, replace the inner save and preserve
+            // the wrapper expected by the originating emulator.
+            if (AppState.SaveArchiveContext is { } archiveContext)
+            {
+                var zipBytes = SaveArchiveHelper.RebuildZip(archiveContext, rawSaveBytes);
+                if (archiveContext.IsManicEmu)
+                {
+                    // Echo back whichever compound extension the upload carried (.3ds.sav canonically,
+                    // or .3ds.save) so the round-trip remains transparent to Manic EMU.
+                    var (exportName, compoundExt) = ManicEmuSaveHelper.GetExportFileName(originalName);
+                    Logger.LogDebug("Exporting save as Manic EMU {Extension}: {FileName}", compoundExt, exportName);
+                    await WriteFile(zipBytes, exportName, compoundExt, "Save File", mimeType: "application/zip");
+                }
+                else
+                {
+                    var exportName = string.IsNullOrWhiteSpace(originalName) ? "save.zip" : originalName;
+                    Logger.LogDebug("Exporting save in original ZIP wrapper: {FileName}", exportName);
+                    await WriteFile(zipBytes, exportName, ".zip", "Save File", mimeType: "application/zip");
+                }
+            }
+            // Only default to "save.sav" if we have no original filename at all
+            else if (string.IsNullOrWhiteSpace(originalName))
+            {
+                originalName = "save";
+                const string fileExtensionFromName = ".sav";
+                var finalName = EnsureExtension(originalName, fileExtensionFromName);
+                Logger.LogDebug("Exporting save file as: {FileName}", finalName);
+
+                await WriteFile(rawSaveBytes, finalName, fileExtensionFromName, "Save File");
+            }
+            else
+            {
+                // Preserve the original filename exactly as it was (with or without extension)
+                var fileExtensionFromName = Path.GetExtension(originalName);
+                Logger.LogDebug("Exporting save file as: {FileName}", originalName);
+
+                await WriteFile(rawSaveBytes, originalName, fileExtensionFromName, "Save File");
+            }
+
+            Logger.LogInformation("Save file exported successfully");
+            Haptics.Success();
+        }
+        catch (Exception ex)
+        {
+            // Catches ZIP rebuild failures (InvalidDataException from the Manic EMU size guard,
+            // malformed central directories) as well as any unexpected Write() error, so the
+            // progress indicator always gets cleared in finally and the user isn't left staring
+            // at a spinner with no feedback.
+            Logger.LogError(ex, "Error exporting save file");
+            Snackbar.Add($"Export failed: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            AppState.ShowProgressIndicator = false;
+        }
+    }
+
+    private async Task ShowLoadPokemonFileDialog()
+    {
+        const string title = "Load Pokémon File";
+        const string message = "Choose a Pokémon file";
+
+        var dialogParameters = new DialogParameters { { nameof(FileUploadDialog.Message), message } };
+        var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Small, backdropClick: false);
+
+        var dialog = await DialogService.ShowAsync<FileUploadDialog>(
+            title,
+            dialogParameters,
+            options);
+
+        var result = await dialog.Result;
+        if (result is { Data: IBrowserFile selectedFile })
+        {
+            await LoadPokemonFile(selectedFile, title);
+        }
+    }
+
+    private async Task ShowLoadMysteryGiftFileDialog()
+    {
+        const string title = "Load Mystery Gift file";
+        const string message = "Choose a Mystery Gift file";
+
+        var dialogParameters = new DialogParameters { { nameof(FileUploadDialog.Message), message } };
+        var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Small, backdropClick: false);
+
+        var dialog = await DialogService.ShowAsync<FileUploadDialog>(
+            title,
+            dialogParameters,
+            options);
+
+        var result = await dialog.Result;
+        if (result is { Data: IBrowserFile selectedFile })
+        {
+            await LoadMysteryGiftFile(selectedFile);
+        }
+    }
+
+    private async Task LoadPokemonFile(IBrowserFile browserLoadPokemonFile, string title)
+    {
+        if (AppState.SaveFile is not { } saveFile)
+        {
+            Logger.LogWarning("Attempted to load Pokémon file but no save file is loaded");
+            return;
+        }
+
+        if (browserLoadPokemonFile.Size == 0)
+        {
+            Logger.LogWarning("Attempted to load empty Pokémon file: {FileName}", browserLoadPokemonFile.Name);
+            Snackbar.Add("The selected file is empty.", Severity.Error);
+            return;
+        }
+
+        Logger.LogInformation("Loading Pokémon file: {FileName}", browserLoadPokemonFile.Name);
+        AppState.ShowProgressIndicator = true;
+
+        try
+        {
+            await using var fileStream = browserLoadPokemonFile.OpenReadStream(Constants.MaxFileSize);
+            using var memoryStream = new MemoryStream();
+            await fileStream.CopyToAsync(memoryStream);
+            var data = memoryStream.ToArray();
+            Logger.LogDebug("Read {ByteCount} bytes from Pokémon file", data.Length);
+
+            if (!FileUtil.TryGetPKM(data, out var pkm, Path.GetExtension(browserLoadPokemonFile.Name), saveFile))
+            {
+                Logger.LogError("Failed to load Pokémon file: {FileName} - Not a supported format",
+                    browserLoadPokemonFile.Name);
+                Snackbar.Add("The file is not a supported Pokémon file.", Severity.Error);
+                return;
+            }
+
+            var pokemon = pkm.Clone();
+
+            if (pkm.GetType() != saveFile.PKMType)
+            {
+                Logger.LogDebug("Converting Pokémon from {SourceType} to {TargetType}", pkm.GetType().Name,
+                    saveFile.PKMType.Name);
+                pokemon = EntityConverter.ConvertToType(pkm, saveFile.PKMType, out var c);
+                if (!c.IsSuccess || pokemon is null)
+                {
+                    Logger.LogError("Failed to convert Pokémon: {ConversionResult}",
+                        c.GetDisplayString(pkm, saveFile.PKMType));
+                    Snackbar.Add(c.GetDisplayString(pkm, saveFile.PKMType), Severity.Error);
+                    return;
+                }
+            }
+
+            saveFile.AdaptToSaveFile(pokemon);
+
+            if (!await EnsureTargetSlotSelectedAsync(saveFile))
+            {
+                return;
+            }
+
+            AppService.EditFormPokemon = pokemon;
+            var editedPkm = AppService.EditFormPokemon ?? pokemon;
+            AppService.SavePokemon(editedPkm);
+            Logger.LogInformation("Pokémon imported successfully via selected slot");
+
+            var la = new LegalityAnalysis(editedPkm);
+            if (la.Valid)
+            {
+                Snackbar.Add($"{title}: {SafeNameLookup.Species(editedPkm.Species)} imported successfully.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(
+                    $"{title}: {SafeNameLookup.Species(editedPkm.Species)} imported, but legality check flagged issues. " +
+                    "Review the Pokémon in the editor.",
+                    Severity.Warning);
+            }
+
+            RefreshService.RequestJumpToPartyBox();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading Pokémon file: {FileName}", browserLoadPokemonFile.Name);
+            await DialogService.ShowMessageBoxAsync("Error", $"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+        }
+        finally
+        {
+            AppState.ShowProgressIndicator = false;
+        }
+    }
+
+    private async Task LoadMysteryGiftFile(IBrowserFile browserLoadMysteryGiftFile)
+    {
+        if (AppState.SaveFile is not { } saveFile)
+        {
+            Logger.LogWarning("Attempted to load Mystery Gift file but no save file is loaded");
+            return;
+        }
+
+        if (browserLoadMysteryGiftFile.Size == 0)
+        {
+            Logger.LogWarning("Attempted to load empty Mystery Gift file: {FileName}", browserLoadMysteryGiftFile.Name);
+            Snackbar.Add("The selected file is empty.", Severity.Error);
+            return;
+        }
+
+        Logger.LogInformation("Loading Mystery Gift file: {FileName}", browserLoadMysteryGiftFile.Name);
+        AppState.ShowProgressIndicator = true;
+
+        try
+        {
+            await using var fileStream = browserLoadMysteryGiftFile.OpenReadStream(Constants.MaxFileSize);
+            using var memoryStream = new MemoryStream();
+            await fileStream.CopyToAsync(memoryStream);
+            var data = memoryStream.ToArray();
+            Logger.LogDebug("Read {ByteCount} bytes from Mystery Gift file", data.Length);
+
+            var fileExtension = Path.GetExtension(browserLoadMysteryGiftFile.Name);
+
+            // .wc3 files are not DataMysteryGift-compatible — WonderCard3 lives directly in the
+            // save's wonder card slot, so route them to the dedicated WC3 import path before
+            // reaching FileUtil.TryGetMysteryGift (which would reject them).
+            if (string.Equals(fileExtension, ".wc3", StringComparison.OrdinalIgnoreCase))
+            {
+                await AppService.ImportWonderCard3(data, out var wc3ImportSuccessful, out var wc3ImportMessage);
+                if (wc3ImportSuccessful)
+                {
+                    Logger.LogInformation("WC3 Wonder Card imported successfully: {Message}", wc3ImportMessage);
+                    Snackbar.Add(wc3ImportMessage, Severity.Success);
+                    // Notify subscribers (e.g. the Wonder Cards tab) that save state changed —
+                    // otherwise the viewer keeps rendering the pre-import slot until the user
+                    // navigates away and back.
+                    RefreshService.Refresh();
+                }
+                else
+                {
+                    Logger.LogWarning("WC3 Wonder Card import failed: {Message}", wc3ImportMessage);
+                    Snackbar.Add(wc3ImportMessage, Severity.Error);
+                }
+
+                return;
+            }
+
+            if (!FileUtil.TryGetMysteryGift(data, out var mysteryGift, fileExtension))
+            {
+                Logger.LogError("Failed to load Mystery Gift file: {FileName} - Not a supported format",
+                    browserLoadMysteryGiftFile.Name);
+                Snackbar.Add("The file is not a supported Mystery Gift file.", Severity.Error);
+                return;
+            }
+
+            // Import the gift card to the mystery gift album when the save supports it.
+            await AppService.ImportMysteryGift(data, fileExtension,
+                out var albumImportSuccessful, out var albumImportMessage);
+
+            if (albumImportSuccessful)
+            {
+                Logger.LogInformation("Mystery Gift imported successfully: {Message}", albumImportMessage);
+                Snackbar.Add(albumImportMessage, Severity.Success);
+                // Notify subscribers (e.g. the Wonder Cards tab) that save state changed.
+                RefreshService.Refresh();
+            }
+            else
+            {
+                Logger.LogWarning("Mystery Gift import failed: {Message}", albumImportMessage);
+                Snackbar.Add(albumImportMessage, Severity.Warning);
+            }
+
+            // If the gift contains a Pokémon and is compatible with this save, generate it and
+            // place it in the active slot. Incompatible cards (wrong generation, etc.) must not
+            // produce a PKM even if their IsEntity flag is set.
+            if (mysteryGift.IsEntity && mysteryGift.IsCardCompatible(saveFile, out _))
+            {
+                var originalPkm = mysteryGift.ConvertToPKM(saveFile, EncounterCriteria.Unrestricted);
+                var pkm = originalPkm;
+                if (pkm.GetType() != saveFile.PKMType)
+                {
+                    pkm = EntityConverter.ConvertToType(pkm, saveFile.PKMType, out var c);
+                    if (!c.IsSuccess || pkm is null)
+                    {
+                        Logger.LogError("Failed to convert Mystery Gift Pokémon: {ConversionResult}",
+                            c.GetDisplayString(originalPkm, saveFile.PKMType));
+                        Snackbar.Add("Could not convert the gift Pokémon to the save file's format.", Severity.Error);
+                        return;
+                    }
+                }
+
+                saveFile.AdaptToSaveFile(pkm);
+
+                if (!await EnsureTargetSlotSelectedAsync(saveFile))
+                {
+                    return;
+                }
+
+                AppService.EditFormPokemon = pkm;
+                var editedPkm = AppService.EditFormPokemon ?? pkm;
+                AppService.SavePokemon(editedPkm);
+                Logger.LogInformation("Mystery Gift Pokémon placed in slot successfully");
+
+                var la = new LegalityAnalysis(editedPkm);
+                var speciesName = SafeNameLookup.Species(editedPkm.Species);
+                if (la.Valid)
+                {
+                    Snackbar.Add($"{speciesName} received from Mystery Gift.", Severity.Success);
+                }
+                else
+                {
+                    Snackbar.Add(
+                        $"{speciesName} received from Mystery Gift, but legality check flagged issues. " +
+                        "Review the Pokémon in the editor.",
+                        Severity.Warning);
+                }
+
+                RefreshService.RequestJumpToPartyBox();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading Mystery Gift file: {FileName}", browserLoadMysteryGiftFile.Name);
+            await DialogService.ShowMessageBoxAsync("Error", $"{ex.Message}{Environment.NewLine}{ex.StackTrace}");
+        }
+        finally
+        {
+            AppState.ShowProgressIndicator = false;
+        }
+    }
+
+    /// <summary>
+    /// Ensures a target box slot is ready for writing. When a slot is already selected and
+    /// occupied, prompts the user to overwrite, use the first available slot, or cancel.
+    /// Falls back to the first empty box slot automatically when no slot is selected.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> if a slot is ready and the caller should proceed;
+    /// <see langword="false" /> if the caller should abort.
+    /// </returns>
+    private async Task<bool> EnsureTargetSlotSelectedAsync(SaveFile saveFile)
+    {
+        var slotType = AppService.GetSelectedPokemonSlot(out _, out _, out _);
+        var isLetsGoWithSlot = saveFile is SAV7b && AppState.SelectedBoxSlotNumber.HasValue;
+        var hasSelectedSlot = slotType != SelectedPokemonType.None || isLetsGoWithSlot;
+
+        if (hasSelectedSlot)
+        {
+            if (AppService.EditFormPokemon?.Species == 0)
+            {
+                return true;
+            }
+
+            var occupantName = SafeNameLookup.Species(AppService.EditFormPokemon!.Species);
+            var confirmed = await DialogService.ShowMessageBoxAsync(
+                "Overwrite Pokémon?",
+                $"The selected slot contains {occupantName}. Overwrite it?",
+                yesText: "Overwrite",
+                noText: "Use First Available Slot",
+                cancelText: "Cancel");
+            switch (confirmed)
+            {
+                case null:
+                    return false;
+                case false when !AppService.TrySelectFirstEmptyBoxSlot():
                     Logger.LogWarning("No available box slots");
                     Snackbar.Add("No empty box slots available. Free up a slot and try again.", Severity.Warning);
                     return false;
