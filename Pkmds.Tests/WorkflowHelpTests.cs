@@ -65,9 +65,10 @@ public sealed class WorkflowHelpTests
         var openHelp = layout.Find("button[aria-label='Help']").ClickAsync(new MouseEventArgs());
         var help = provider.WaitForComponent<WorkflowHelpDialog>();
 
-        help.Find("input").Input("How do I legalize this Pokémon?");
+        help.Find("input").Input("how do i legalize a pokemon");
         await Button(help, "Find guide").ClickAsync(new MouseEventArgs());
-        help.Markup.Should().Contain("Full Legality Report").And.Contain("Legalize");
+        help.Markup.Should().Contain("Full Legality Report").And.Contain("Legalize")
+            .And.NotContain("Which guide did you mean?");
         appService.EditFormPokemon.Should().BeSameAs(draft);
         GetDraftBytes(draft).Should().Equal(beforeDraft);
         save.Write().ToArray().Should().Equal(beforeSave);
@@ -76,6 +77,25 @@ public sealed class WorkflowHelpTests
         await Button(help, "Browse all guides").ClickAsync(new MouseEventArgs());
         await Button(help, "Import a Showdown set or PokePaste").ClickAsync(new MouseEventArgs());
         help.Markup.Should().Contain("Load a supported game save.").And.NotContain("Open Showdown Import");
+        await Button(help, "Close").ClickAsync(new MouseEventArgs());
+        await openHelp;
+    }
+
+    [Fact]
+    public async Task NoMatchLeavesTheGuideListHiddenUntilBrowseIsClicked()
+    {
+        await using var context = CreateContext(new TestAppState());
+        var provider = context.Render<MudDialogProvider>();
+        var layout = context.Render<MainLayout>();
+        var openHelp = layout.Find("button[aria-label='Help']").ClickAsync(new MouseEventArgs());
+        var help = provider.WaitForComponent<WorkflowHelpDialog>();
+
+        help.Find("input").Input("How do I evolve Pikachu?");
+        await Button(help, "Find guide").ClickAsync(new MouseEventArgs());
+        help.Markup.Should().Contain("No guide matched that question.").And.NotContain("Find save backups");
+
+        await Button(help, "Browse all guides").ClickAsync(new MouseEventArgs());
+        help.Markup.Should().Contain("Find save backups").And.NotContain("No guide matched that question.");
         await Button(help, "Close").ClickAsync(new MouseEventArgs());
         await openHelp;
     }

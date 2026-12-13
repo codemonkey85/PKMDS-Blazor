@@ -16,9 +16,7 @@ public partial class WorkflowHelpDialog
     [EditorRequired]
     public Func<HelpNavigationAction, bool> CanNavigate { get; set; } = _ => false;
 
-    private IReadOnlyList<HelpEntry> BrowseEntries => match is { Candidates.Count: > 0 }
-        ? match.Candidates
-        : HelpCatalog.Default.ExistingEntries;
+    private IReadOnlyList<HelpEntry> BrowseEntries => match?.Candidates ?? HelpCatalog.Default.ExistingEntries;
 
     private void Search()
     {
@@ -28,7 +26,7 @@ public partial class WorkflowHelpDialog
         }
 
         match = HelpCatalog.Default.Find(question);
-        entry = match.Exact;
+        entry = match.BestMatch;
     }
 
     private void OnKeyDown(KeyboardEventArgs args)

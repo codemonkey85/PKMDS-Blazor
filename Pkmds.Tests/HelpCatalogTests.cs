@@ -26,16 +26,50 @@ public sealed class HelpCatalogTests
     [InlineData("HOW do I legalize this Pokemon?!", "legality.inspect")]
     [InlineData("  Load a save file  ", "save.load")]
     public void MatchesLocalTitlesAndAliases(string question, string id) =>
-        HelpCatalog.Default.Find(question).Exact?.Id.Should().Be(id);
+        HelpCatalog.Default.Find(question).BestMatch?.Id.Should().Be(id);
+
+    [Theory]
+    [InlineData("how do i legalize a pokemon", "legality.inspect")]
+    [InlineData("legalize", "legality.inspect")]
+    [InlineData("leglaize", "legality.inspect")]
+    [InlineData("legaliz", "legality.inspect")]
+    [InlineData("legalizze", "legality.inspect")]
+    [InlineData("legalyze", "legality.inspect")]
+    [InlineData("legalization", "legality.inspect")]
+    [InlineData("legalizing", "legality.inspect")]
+    [InlineData("fix illegal pokemon", "legality.inspect")]
+    [InlineData("please fix my illegal pokémon", "legality.inspect")]
+    [InlineData("where are my backups", "backup.find")]
+    [InlineData("restore backup", "backup.restore")]
+    [InlineData("showdwon", "showdown.import")]
+    public void HighConfidenceMatchesOpenTheGuideWithoutSuggestions(string question, string id)
+    {
+        var match = HelpCatalog.Default.Find(question);
+        match.BestMatch?.Id.Should().Be(id);
+        match.Candidates.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ASharedSingleWordOffersRankedSuggestions()
+    {
+        var match = HelpCatalog.Default.Find("backup");
+        match.BestMatch.Should().BeNull();
+        match.Candidates.Select(entry => entry.Id).Should()
+            .Equal("backup.find", "backup.create", "backup.restore", "backup.export");
+    }
 
     [Theory]
     [InlineData("How do I preview a legality fix?")]
     [InlineData("what is the weather")]
+    [InlineData("How do I evolve Pikachu?")]
+    [InlineData("safe")]
+    [InlineData("preview a legalty fix")]
+    [InlineData("preview fix before legalizing")]
     [InlineData("Preview a fix for this Pokémon")]
     public void DoesNotClaimCoverageForPlannedOrUnrelatedQuestions(string question)
     {
         var match = HelpCatalog.Default.Find(question);
-        match.Exact.Should().BeNull();
+        match.BestMatch.Should().BeNull();
         match.Candidates.Should().BeEmpty();
     }
 
@@ -43,7 +77,7 @@ public sealed class HelpCatalogTests
     public void AmbiguityCanOnlyBeResolvedToAnOfferedExistingGuide()
     {
         var match = HelpCatalog.Default.Find("backup save and export");
-        match.Exact.Should().BeNull();
+        match.BestMatch.Should().BeNull();
         match.Candidates.Count.Should().BeInRange(2, 4);
         var candidate = match.Candidates[0];
         match.ResolveCandidate(candidate.Id).Should().BeSameAs(candidate);

@@ -49,11 +49,11 @@
             {
                 @if (match is { Candidates.Count: 0 })
                 {
-                    <div role="status">No guide matched that question. Try a different phrase or browse the guides below.</div>
+                    <div role="status">No guide matched that question. Try a different phrase or select Browse all guides.</div>
                 }
                 else if (match is not null)
                 {
-                    <div role="status">Which guide did you mean?</div>
+                    <div role="status">@(match.Candidates.Count == 1 ? "This guide may help." : "Which guide did you mean?")</div>
                 }
 
                 @foreach (var candidate in BrowseEntries)

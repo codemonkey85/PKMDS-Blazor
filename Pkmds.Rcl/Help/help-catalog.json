@@ -63,6 +63,7 @@
       "title": "Find save backups",
       "aliases": [
         "Where are my save backups?",
+        "Where are my backups?",
         "Where is Backup Manager?",
         "Does PKMDS back up my saves?"
       ],
@@ -356,6 +357,7 @@
         "Why is my Pokémon illegal?",
         "How do I check legality?",
         "How do I legalize this Pokémon?",
+        "Fix illegal Pokémon",
         "What does Fishy mean?"
       ],
       "availability": "existing",
@@ -389,6 +391,8 @@
       "title": "Preview an AI-assisted legality fix",
       "aliases": [
         "How do I preview a legality fix?",
+        "Preview a fix for this Pokémon",
+        "Preview a fix before legalizing",
         "How can I fix legality without losing shininess?",
         "Can I review changes before legalizing?"
       ],

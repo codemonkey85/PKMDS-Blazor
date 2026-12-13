@@ -2,13 +2,17 @@
 
 The toolbar **Help** dialog is a local guide finder, available even before loading
 a save. It ships with the Razor class library. It sends no questions or app state
-to a model. Exact titles and aliases take priority. Other wording can show up to
-four relevant guides for the user to choose from. When nothing matches, the
-dialog says so and offers browsing.
+to a model. Exact titles and aliases take priority. Other searches match
+keywords against individual titles and aliases, with accents ignored, a few
+common word variants normalized, and a single typo allowed in longer words.
+Clear matches show the guide immediately. Ambiguous searches show up to four
+ranked guides. If there is no match, the rest of the catalog stays hidden until
+the user selects **Browse all guides**.
 
 The two planned Scarlet/Violet preview guides are maintained in the catalog for
 [#1455](https://github.com/codemonkey85/PKMDS-Blazor/issues/1455), but are excluded
-from the production guide list and matching. This slice does not enable the
+from the production guide list and results. Recognizable requests for planned
+workflows can suppress misleading suggestions. This slice does not enable the
 Legality assistant, its operation pipeline, or an Azure provider. A future
 Responses adapter can choose an ID from the shortlist through
 `HelpMatch.ResolveCandidate`. Render the local entry, never model-authored steps
