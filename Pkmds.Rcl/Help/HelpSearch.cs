@@ -7,6 +7,7 @@ internal sealed class HelpSearch
 {
     private const int CandidateLimit = 4;
     private const int MinTypoLength = 5;
+    private const int MinPrefixLength = 4;
 
     private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
     {
@@ -64,21 +65,32 @@ internal sealed class HelpSearch
             .Take(CandidateLimit)
             .ToArray();
 
+        // A fully matched planned phrase can suppress misleading existing results, but can
+        // never be returned. Do not suppress broad one-word searches such as "save".
+        if (words.Length > 1 && entries.Any(entry => entry.Guide.Availability is HelpAvailability.Planned
+            && GetBestScore(entry, words) is var planned && planned.Matched == words.Length
+            && (ranked.Length == 0 || planned.CompareTo(ranked[0].Score) >= 0)))
+        {
+            return HelpMatch.NoMatch;
+        }
+
+        // A recognizable unfinished word is a suggestion, even when it is also
+        // one edit away from a complete word. Complete literal matches still win.
+        if (ranked.Length == 0 || ranked[0].Score.Exact < words.Length)
+        {
+            var suggestions = SuggestByPrefix(words);
+            if (suggestions.Length > 0)
+            {
+                return new HelpMatch(null, suggestions);
+            }
+        }
+
         if (ranked.Length == 0)
         {
             return HelpMatch.NoMatch;
         }
 
         var best = ranked[0];
-        // A fully matched planned phrase can suppress misleading existing results, but can
-        // never be returned. Do not suppress broad one-word searches such as "save".
-        if (words.Length > 1 && entries.Any(entry => entry.Guide.Availability is HelpAvailability.Planned
-            && GetBestScore(entry, words) is var planned && planned.Matched == words.Length
-            && planned.CompareTo(best.Score) >= 0))
-        {
-            return HelpMatch.NoMatch;
-        }
-
         // One typo's worth of difference is not enough to pick between two complete matches.
         if (best.Score.Matched == words.Length && (ranked.Length == 1
             || ranked[1].Score.Matched < words.Length || best.Score.Exact - ranked[1].Score.Exact >= 2))
@@ -87,6 +99,33 @@ internal sealed class HelpSearch
         }
 
         return new HelpMatch(null, ranked.Select(result => result.Guide).ToArray());
+    }
+
+    private HelpEntry[] SuggestByPrefix(string[] words)
+    {
+        var prefix = words[^1];
+        if (prefix.Length < MinPrefixLength)
+        {
+            return [];
+        }
+
+        // All preceding keywords must appear literally in the same title or alias.
+        // This prevents a fragment from swallowing the rest of an unrelated query.
+        var context = words[..^1];
+        return entries
+            .Where(entry => entry.Guide.Availability is HelpAvailability.Existing)
+            .Select(entry => (entry.Guide, CompletionLength: entry.Phrases
+                .Where(phrase => context.All(word => phrase.Contains(word, StringComparer.Ordinal)))
+                .SelectMany(phrase => phrase)
+                .Where(term => term.Length > prefix.Length && term.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(term => term.Length - prefix.Length)
+                .DefaultIfEmpty(int.MaxValue)
+                .Min()))
+            .Where(result => result.CompletionLength != int.MaxValue)
+            .OrderBy(result => result.CompletionLength)
+            .Take(CandidateLimit)
+            .Select(result => result.Guide)
+            .ToArray();
     }
 
     private static MatchScore GetBestScore(SearchEntry entry, string[] words) =>

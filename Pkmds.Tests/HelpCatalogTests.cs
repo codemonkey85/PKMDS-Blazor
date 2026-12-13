@@ -32,7 +32,10 @@ public sealed class HelpCatalogTests
     [InlineData("how do i legalize a pokemon", "legality.inspect")]
     [InlineData("legalize", "legality.inspect")]
     [InlineData("leglaize", "legality.inspect")]
-    [InlineData("legaliz", "legality.inspect")]
+    [InlineData("legal", "legality.inspect")]
+    [InlineData("illegal", "legality.inspect")]
+    [InlineData("legality", "legality.inspect")]
+    [InlineData("legality check", "legality.inspect")]
     [InlineData("legalizze", "legality.inspect")]
     [InlineData("legalyze", "legality.inspect")]
     [InlineData("legalization", "legality.inspect")]
@@ -49,6 +52,19 @@ public sealed class HelpCatalogTests
         match.Candidates.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("legali", "legality.inspect")]
+    [InlineData("legaliz", "legality.inspect")]
+    [InlineData("check legali", "legality.inspect")]
+    [InlineData("showd", "showdown.import")]
+    [InlineData("restore back", "backup.restore")]
+    public void ARecognizableFinalPrefixSuggestsAGuideWithoutOpeningIt(string question, string id)
+    {
+        var match = HelpCatalog.Default.Find(question);
+        match.BestMatch.Should().BeNull();
+        match.Candidates.Select(entry => entry.Id).Should().Equal(id);
+    }
+
     [Fact]
     public void ASharedSingleWordOffersRankedSuggestions()
     {
@@ -63,6 +79,10 @@ public sealed class HelpCatalogTests
     [InlineData("what is the weather")]
     [InlineData("How do I evolve Pikachu?")]
     [InlineData("safe")]
+    [InlineData("leg")]
+    [InlineData("weather showd")]
+    [InlineData("preview legali")]
+    [InlineData("shinines")]
     [InlineData("preview a legalty fix")]
     [InlineData("preview fix before legalizing")]
     [InlineData("Preview a fix for this Pokémon")]

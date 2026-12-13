@@ -100,6 +100,29 @@ public sealed class WorkflowHelpTests
         await openHelp;
     }
 
+    [Fact]
+    public async Task AShortTopicOpensDirectlyButAnIncompleteWordRequiresSelection()
+    {
+        await using var context = CreateContext(new TestAppState());
+        var provider = context.Render<MudDialogProvider>();
+        var layout = context.Render<MainLayout>();
+        var openHelp = layout.Find("button[aria-label='Help']").ClickAsync(new MouseEventArgs());
+        var help = provider.WaitForComponent<WorkflowHelpDialog>();
+
+        help.Find("input").Input("legal");
+        await Button(help, "Find guide").ClickAsync(new MouseEventArgs());
+        help.Markup.Should().Contain("Full Legality Report");
+
+        help.Find("input").Input("legali");
+        await Button(help, "Find guide").ClickAsync(new MouseEventArgs());
+        help.Markup.Should().Contain("This guide may help.").And.NotContain("Full Legality Report");
+
+        await Button(help, "Check a Pokémon’s legality").ClickAsync(new MouseEventArgs());
+        help.Markup.Should().Contain("Full Legality Report");
+        await Button(help, "Close").ClickAsync(new MouseEventArgs());
+        await openHelp;
+    }
+
     private static byte[] GetDraftBytes(PKM draft)
     {
         var bytes = new byte[draft.SIZE_PARTY];

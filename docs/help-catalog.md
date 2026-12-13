@@ -5,8 +5,10 @@ a save. It ships with the Razor class library. It sends no questions or app stat
 to a model. Exact titles and aliases take priority. Other searches match
 keywords against individual titles and aliases, with accents ignored, a few
 common word variants normalized, and a single typo allowed in longer words.
-Clear matches show the guide immediately. Ambiguous searches show up to four
-ranked guides. If there is no match, the rest of the catalog stays hidden until
+Common topic aliases such as `legal` open the relevant guide directly. Without
+a complete literal match, the final keyword can match a prefix of four or more
+characters if the preceding keywords match the same title or alias. A prefix
+only offers a suggestion. Ambiguous searches show up to four ranked guides. If there is no match, the rest of the catalog stays hidden until
 the user selects **Browse all guides**.
 
 The two planned Scarlet/Violet preview guides are maintained in the catalog for
