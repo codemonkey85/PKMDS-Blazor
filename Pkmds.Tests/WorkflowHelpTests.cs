@@ -87,7 +87,8 @@ public sealed class WorkflowHelpTests
         return bytes;
     }
 
-    private static AngleSharp.Dom.IElement Button(IRenderedFragment cut, string label) =>
+    private static AngleSharp.Dom.IElement Button<TComponent>(IRenderedComponent<TComponent> cut, string label)
+        where TComponent : IComponent =>
         cut.FindAll("button").Single(button => button.TextContent.Trim() == label);
 
     private static BunitContext CreateContext(
