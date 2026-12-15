@@ -1,0 +1,74 @@
+@using Pkmds.Rcl.Help
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="@Typo.body2">Find instructions for PKMDS. Help does not make changes to your Pokémon, save or Bank.</MudText>
+            <MudTextField T="string"
+                          Label="What would you like to do?"
+                          @bind-Value="question"
+                          Immediate
+                          Counter="@MaxQuestionLength"
+                          MaxLength="@MaxQuestionLength"
+                          OnKeyDown="@OnKeyDown"/>
+            <MudButton OnClick="@Search" Disabled="@string.IsNullOrWhiteSpace(question)">Find guide</MudButton>
+
+            @if (entry is { } guide)
+            {
+                <MudText Typo="@Typo.h6">@guide.Title</MudText>
+                @if (guide.Prerequisites.Count > 0)
+                {
+                    <MudText Typo="@Typo.body2">Before you start, check these requirements.</MudText>
+                    <ul class="list-disc pl-5">
+                        @foreach (var prerequisite in guide.Prerequisites)
+                        {
+                            <li>@Describe(prerequisite)</li>
+                        }
+                    </ul>
+                }
+                <ol class="list-decimal pl-5">
+                    @foreach (var step in guide.Steps)
+                    {
+                        <li>@step</li>
+                    }
+                </ol>
+                @foreach (var note in guide.Notes)
+                {
+                    <MudText Typo="@Typo.body2">@note</MudText>
+                }
+                @if (guide.NavigationAction is { } action && CanNavigate(action))
+                {
+                    <MudButton Variant="@Variant.Filled"
+                               Color="@Color.Primary"
+                               OnClick="@(() => Open(action))">
+                        @NavigationLabel(action)
+                    </MudButton>
+                }
+            }
+            else
+            {
+                @if (match is { Candidates.Count: 0 })
+                {
+                    <div role="status">No guide matched that question. Try a different phrase or select Browse all guides.</div>
+                }
+                else if (match is not null)
+                {
+                    <div role="status">@(match.Candidates.Count == 1 ? "This guide may help." : "Which guide did you mean?")</div>
+                }
+
+                @foreach (var candidate in BrowseEntries)
+                {
+                    <MudButton OnClick="@(() => Select(candidate))">@candidate.Title</MudButton>
+                }
+            }
+
+            @if (entry is not null || match is not null)
+            {
+                <MudButton OnClick="@Browse">Browse all guides</MudButton>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@Close">Close</MudButton>
+    </DialogActions>
+</MudDialog>

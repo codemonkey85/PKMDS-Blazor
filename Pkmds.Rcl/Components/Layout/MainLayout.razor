@@ -124,6 +124,11 @@
             </MudText>
         }
         <MudSpacer/>
+        <MudIconButton Icon="@Icons.Material.Filled.HelpOutline"
+                       Color="@Color.Inherit"
+                       title="Help"
+                       aria-label="Help"
+                       OnClick="@ShowWorkflowHelpDialog"/>
         @if (AppState.IsHaXEnabled)
         {
             <MudChip T="@string"
