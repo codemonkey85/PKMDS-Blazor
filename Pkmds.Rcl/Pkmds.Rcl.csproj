@@ -38,6 +38,7 @@
              discovers it automatically when trimming this assembly. The
              TrimmerRootDescriptor MSBuild item does not propagate from an RCL
              to the referencing app project's trim step. -->
+        <EmbeddedResource Include="Help/help-catalog.json" LogicalName="Pkmds.Rcl.Help.help-catalog.json"/>
         <EmbeddedResource Include="PreserveRoutes.xml">
             <LogicalName>ILLink.Descriptors.xml</LogicalName>
         </EmbeddedResource>

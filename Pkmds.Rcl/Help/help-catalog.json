@@ -1,0 +1,459 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "save.load",
+      "title": "Load a save file",
+      "aliases": [
+        "How do I open my save?",
+        "How do I upload a save?",
+        "Load a game save"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost"
+      ],
+      "steps": [
+        "Open Menu → Load Save File.",
+        "Use Drag files here or click to browse to choose a supported Pokémon game save.",
+        "Select OK."
+      ],
+      "navigationAction": "openLoadSaveDialog",
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.cs",
+        "Components/FileUploadDialog.razor"
+      ],
+      "notes": [
+        "On the welcome screen, Drag a save file here or click to browse also works.",
+        "Use an actual game save, not a ROM or emulator save state. In an embedded host, open the save through the host app."
+      ]
+    },
+    {
+      "id": "save.export",
+      "title": "Export a modified save",
+      "aliases": [
+        "How do I download my save?",
+        "How do I save my changes?",
+        "Get my edited save file"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded"
+      ],
+      "steps": [
+        "Use Save in the Pokémon editor to commit any draft changes to its slot.",
+        "Open Menu → Export Save File.",
+        "If you still have uncommitted Pokémon edits, choose Save & Export to include them, or Export Anyway to omit them.",
+        "Choose where to keep the exported file if your browser asks."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.cs",
+        "Components/EditForms/PokemonEditForm.razor"
+      ],
+      "notes": [
+        "Editor Save updates the loaded save. Export Save File writes a separate file. In embedded mode, use your host app’s save flow."
+      ]
+    },
+    {
+      "id": "backup.find",
+      "title": "Find save backups",
+      "aliases": [
+        "Where are my save backups?",
+        "Where are my backups?",
+        "Where is Backup Manager?",
+        "Does PKMDS back up my saves?"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost"
+      ],
+      "steps": [
+        "Open Menu → Backups.",
+        "Review the backups in Backup Manager."
+      ],
+      "navigationAction": "openBackupManager",
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.cs",
+        "Components/Dialogs/AppSettingsDialog.razor",
+        "Components/Dialogs/BackupManagerDialog.razor"
+      ],
+      "notes": [
+        "PKMDS creates a backup when you load a save only if Auto-backup on load is enabled in Menu → Settings → Advanced, under Backup.",
+        "No loaded save is needed to open Backup Manager. Backups are stored in this browser."
+      ]
+    },
+    {
+      "id": "backup.create",
+      "title": "Create a manual save backup",
+      "aliases": [
+        "How do I back up my save?",
+        "Make a backup before editing",
+        "Create a restore point"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded"
+      ],
+      "steps": [
+        "Open Menu → Backups.",
+        "In Backup Manager, select Create Backup."
+      ],
+      "navigationAction": "openBackupManager",
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Dialogs/BackupManagerDialog.razor",
+        "Components/Dialogs/BackupManagerDialog.razor.cs"
+      ],
+      "notes": [
+        "Use Save in the Pokémon editor first if you want draft edits included in the backup."
+      ]
+    },
+    {
+      "id": "backup.restore",
+      "title": "Restore a save backup",
+      "aliases": [
+        "How do I recover my old save?",
+        "Restore a previous save",
+        "Undo changes using a backup"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "backupExists"
+      ],
+      "steps": [
+        "Export the current save first if you want to keep its changes.",
+        "Open Menu → Backups.",
+        "Find the backup by File, Game, Trainer and Date, then choose Restore this backup on that row.",
+        "In Restore Backup, select Restore to replace the save currently open in PKMDS."
+      ],
+      "navigationAction": "openBackupManager",
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.cs",
+        "Components/Dialogs/BackupManagerDialog.razor",
+        "Components/Dialogs/BackupManagerDialog.razor.cs"
+      ],
+      "notes": [
+        "No save needs to be open to restore a backup. Restoring opens the backup in PKMDS. It does not overwrite the original file on disk."
+      ]
+    },
+    {
+      "id": "backup.export",
+      "title": "Download a save backup",
+      "aliases": [
+        "How do I download an old backup?",
+        "Export a backup to my computer",
+        "Keep a copy of a backup"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "backupExists"
+      ],
+      "steps": [
+        "Open Menu → Backups.",
+        "Find the backup in Backup Manager and choose Export to disk on its row."
+      ],
+      "navigationAction": "openBackupManager",
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Dialogs/BackupManagerDialog.razor",
+        "Components/Dialogs/BackupManagerDialog.razor.cs"
+      ],
+      "notes": [
+        "You can export a backup without restoring it."
+      ]
+    },
+    {
+      "id": "bank.add-from-save",
+      "title": "Add Pokémon from a save to Bank",
+      "aliases": [
+        "How do I deposit Pokémon?",
+        "Copy my box to Bank",
+        "Store Pokémon from my save"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded"
+      ],
+      "steps": [
+        "For the full save, open Pokémon Bank → Add from Save. This copies all nonempty party and box slots, subject to duplicate handling.",
+        "If Duplicates Detected appears, choose Skip Duplicates, Add All or Cancel.",
+        "To pick individual Pokémon instead, open Party / Box → Add to Bank…. If Unsaved Changes appears, select Save & Continue to commit your draft before proceeding. Choose Party, Current Box or All Boxes if offered.",
+        "Select Pokémon, choose Skip duplicates or Add duplicates anyway, then select Add [count] to Bank."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/SaveFileComponent.razor",
+        "Components/MainTabPages/PokemonBankTab.razor",
+        "Components/MainTabPages/PokemonBankTab.razor.cs",
+        "Components/PokemonStorageComponent.razor",
+        "Components/Dialogs/AddToBankDialog.razor",
+        "Components/PokemonStorageComponent.razor.cs"
+      ],
+      "notes": [
+        "The scope selector is hidden for Let’s Go saves. Adding Pokémon to Bank does not remove them from the save."
+      ]
+    },
+    {
+      "id": "bank.import-file",
+      "title": "Import Pokémon files into Bank",
+      "aliases": [
+        "How do I import a PK9 into Bank?",
+        "Upload a Pokémon file to Bank",
+        "Restore my Bank export"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded"
+      ],
+      "steps": [
+        "Open Pokémon Bank → Import File.",
+        "Choose a supported .pk* file, a ZIP containing Pokémon files, or a PKMDS Bank JSON export.",
+        "For Pokémon files, choose Skip Duplicates, Add All or Cancel if Duplicates Detected appears."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/SaveFileComponent.razor",
+        "Components/MainTabPages/PokemonBankTab.razor",
+        "Components/MainTabPages/PokemonBankTab.razor.cs"
+      ],
+      "notes": [
+        "The Bank tab requires an open save in the standalone app, even when you import from a file. This imports into Bank, not into your save."
+      ]
+    },
+    {
+      "id": "bank.send-to-save",
+      "title": "Send a Pokémon from Bank to a save",
+      "aliases": [
+        "How do I withdraw a Pokémon?",
+        "Transfer Pokémon from Bank",
+        "Put a stored Pokémon into my game"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded",
+        "bankEntryExists",
+        "compatibleDestination",
+        "emptyDestinationSlot"
+      ],
+      "steps": [
+        "Load the destination save and open Pokémon Bank.",
+        "Find the Pokémon and select Send (Send to save). To send several, select their checkboxes and choose Send to Save ([count]).",
+        "Check the result, then use Menu → Export Save File when you are ready to keep the modified save."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/SaveFileComponent.razor",
+        "Components/MainTabPages/PokemonBankTab.razor",
+        "Components/MainTabPages/PokemonBankTab.razor.cs",
+        "Components/Layout/MainLayout.razor",
+        "Services/AppService.cs"
+      ],
+      "notes": [
+        "Send copies to the first available slot, checking for an open party slot before scanning the boxes. A Pokémon that cannot be converted to the destination format, or has no free slot, will not be copied."
+      ]
+    },
+    {
+      "id": "bank.export",
+      "title": "Export Pokémon from Bank",
+      "aliases": [
+        "How do I download my Bank?",
+        "Back up my Pokémon collection",
+        "Export all Bank Pokémon"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded",
+        "bankEntryExists"
+      ],
+      "steps": [
+        "Open Pokémon Bank.",
+        "For a Bank backup, select Export All to save pkmds-bank.json.",
+        "To export individual Pokémon files, choose Export .pk* Files for the whole Bank, or select entries and choose Export .pk* ([count]).",
+        "If you’re exporting one Pokémon, PKMDS saves its .pk* file directly. Your browser may ask where to save it. You can also select Export on its card.",
+        "If you’re exporting multiple Pokémon, select Export in the Export Pokémon as .pk* Files dialog to download a ZIP."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/SaveFileComponent.razor",
+        "Components/MainTabPages/PokemonBankTab.razor",
+        "Components/MainTabPages/PokemonBankTab.razor.cs",
+        "Components/Dialogs/BankExportDialog.razor"
+      ],
+      "notes": [
+        "The Bank lives in this browser. Keep a copy of the JSON export outside it."
+      ]
+    },
+    {
+      "id": "pokemon.export",
+      "title": "Export an individual Pokémon",
+      "aliases": [
+        "How do I download a Pokémon?",
+        "Export a PKM file",
+        "Save this Pokémon as a file"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "standaloneHost",
+        "saveLoaded",
+        "pokemonSelected"
+      ],
+      "steps": [
+        "Select the Pokémon in Party / Box.",
+        "Open Menu → Export Selected Pokémon."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/SaveFileComponent.razor",
+        "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.cs"
+      ],
+      "notes": [
+        "This exports the current editor Pokémon as a Pokémon file, not the game save."
+      ]
+    },
+    {
+      "id": "showdown.import",
+      "title": "Import a Showdown set or PokePaste",
+      "aliases": [
+        "How do I import a Showdown team?",
+        "Import a PokePaste",
+        "Create Pokémon from Showdown text"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "saveLoaded"
+      ],
+      "steps": [
+        "Open Menu → Import from Showdown. In an embedded host use More actions → Import from Showdown.",
+        "In Showdown text or PokePaste URL, paste Showdown text and select Parse, or paste a PokePaste URL and select Fetch to fetch and parse it.",
+        "Review the preview, including legality indicators and parsing warnings.",
+        "Under Destination, choose First available box slot or Party, then select Import.",
+        "If Overwrite Party? appears, choose Overwrite only if you want to replace the entire party. Otherwise choose Cancel."
+      ],
+      "navigationAction": "openShowdownImport",
+      "sources": [
+        "Components/Layout/MainLayout.razor",
+        "Components/Dialogs/ShowdownImportDialog.razor",
+        "Components/Dialogs/ShowdownImportDialog.razor.cs",
+        "Services/AppService.cs"
+      ],
+      "notes": [
+        "Despite the First available box slot label, the current implementation fills free party slots before scanning boxes. This option does not replace the party."
+      ]
+    },
+    {
+      "id": "legality.inspect",
+      "title": "Check a Pokémon’s legality",
+      "aliases": [
+        "Why is my Pokémon illegal?",
+        "How do I check legality?",
+        "Legal",
+        "Illegal",
+        "Legality check",
+        "How do I legalize this Pokémon?",
+        "Fix illegal Pokémon",
+        "What does Fishy mean?"
+      ],
+      "availability": "existing",
+      "prerequisites": [
+        "saveLoaded",
+        "pokemonSelected",
+        "editorAvailable"
+      ],
+      "steps": [
+        "In Party / Box, select a Pokémon in the party or box and open Legality in the Pokémon editor.",
+        "Review Issues or Warnings, if present. Expand Full Legality Report for details.",
+        "For an illegal Pokémon, select Legalize to attempt an automatic fix. If offered, select View changes to review the result.",
+        "Select Save only if you want to commit the editor draft to its slot. This also clears the selection."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/SaveFileComponent.razor",
+        "Components/MainTabPages/PartyAndBoxTab.razor",
+        "Components/EditForms/PokemonEditForm.razor",
+        "Components/EditForms/Tabs/LegalityTab.razor",
+        "Components/EditForms/Tabs/LegalityTab.razor.cs",
+        "Components/EditForms/PokemonEditForm.razor.cs"
+      ],
+      "notes": [
+        "Fishy means the Pokémon passed legality checks but has unusual details.",
+        "Quick Fixes appear only for applicable issues. Legalize changes the editor draft on success. It does not save the slot or export the file."
+      ]
+    },
+    {
+      "id": "legality.preview-fix",
+      "title": "Preview an AI-assisted legality fix",
+      "aliases": [
+        "How do I preview a legality fix?",
+        "Preview a fix for this Pokémon",
+        "Preview a fix before legalizing",
+        "How can I fix legality without losing shininess?",
+        "Can I review changes before legalizing?"
+      ],
+      "availability": "planned",
+      "prerequisites": [
+        "saveLoaded",
+        "pokemonSelected",
+        "editorAvailable",
+        "scarletVioletSave",
+        "assistantOptIn"
+      ],
+      "steps": [
+        "Open Legality for the selected Pokémon.",
+        "Describe the fix and what to preserve, such as shininess or capture location. Request a preview.",
+        "Review the observed changes, preservation conflicts and verification result."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/EditForms/Tabs/LegalityTab.razor"
+      ],
+      "notes": [
+        "Planned for #1455. Assistant controls and their labels do not exist yet. Preview runs on a copy and leaves the draft unchanged."
+      ]
+    },
+    {
+      "id": "legality.save-fix",
+      "title": "Apply and save a reviewed legality fix",
+      "aliases": [
+        "How do I accept a legality preview?",
+        "How do I save the proposed fix?",
+        "What happens after previewing a fix?"
+      ],
+      "availability": "planned",
+      "prerequisites": [
+        "saveLoaded",
+        "pokemonSelected",
+        "editorAvailable",
+        "scarletVioletSave",
+        "assistantOptIn",
+        "currentVerifiedPreview"
+      ],
+      "steps": [
+        "Review the current verified preview and explicitly apply it to the editor draft.",
+        "Select Save in the Pokémon editor to commit the draft to its slot.",
+        "In the standalone app, use Menu → Export Save File when ready."
+      ],
+      "navigationAction": null,
+      "sources": [
+        "Components/EditForms/PokemonEditForm.razor",
+        "Components/Layout/MainLayout.razor"
+      ],
+      "notes": [
+        "Planned for #1455. A stale, failed, timed-out or HaX-only result cannot be applied. Applying a preview does not save the slot or export the file."
+      ]
+    }
+  ]
+}
