@@ -78,10 +78,13 @@
       "navigationAction": "openBackupManager",
       "sources": [
         "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.cs",
+        "Components/Dialogs/AppSettingsDialog.razor",
         "Components/Dialogs/BackupManagerDialog.razor"
       ],
       "notes": [
-        "No loaded save is needed to open Backup Manager. Automatic backups are created when you load a save. Backups are stored in this browser."
+        "PKMDS creates a backup when you load a save only if Auto-backup on load is enabled in Menu → Settings → Advanced, under Backup.",
+        "No loaded save is needed to open Backup Manager. Backups are stored in this browser."
       ]
     },
     {
@@ -278,8 +281,9 @@
       "steps": [
         "Open Pokémon Bank.",
         "For a Bank backup, select Export All to save pkmds-bank.json.",
-        "For a ZIP of individual Pokémon files, select Export .pk* Files, or select entries and choose Export .pk* ([count]). Then select Export in Export Pokémon as .pk* Files.",
-        "For a single raw Pokémon file, select Export on its card."
+        "To export individual Pokémon files, choose Export .pk* Files for the whole Bank, or select entries and choose Export .pk* ([count]).",
+        "If you’re exporting one Pokémon, PKMDS saves its .pk* file directly. Your browser may ask where to save it. You can also select Export on its card.",
+        "If you’re exporting multiple Pokémon, select Export in the Export Pokémon as .pk* Files dialog to download a ZIP."
       ],
       "navigationAction": null,
       "sources": [
