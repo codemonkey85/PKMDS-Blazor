@@ -2,7 +2,7 @@
   "sdk": {
     "allowPrerelease": false,
     "rollForward": "latestMinor",
-    "version": "11.0.100"
+    "version": "11.0.101"
   },
   "msbuild-sdks": {
     "Azure.Functions.Sdk": "1.1.0"
