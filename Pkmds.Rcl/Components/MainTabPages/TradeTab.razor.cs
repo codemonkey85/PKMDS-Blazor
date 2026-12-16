@@ -92,6 +92,11 @@ public partial class TradeTab : RefreshAwareComponent
             await fileStream.CopyToAsync(memoryStream);
             var data = memoryStream.ToArray();
 
+            if (await RetroArchSaveImport.ShowWarningIfCompressedAsync(data, DialogService))
+            {
+                return;
+            }
+
             SaveFile? loadedSave;
             if (SaveFileLoader.TryLoad(data, selectedFile.Name, out var saveFile, out var archiveContext))
             {
