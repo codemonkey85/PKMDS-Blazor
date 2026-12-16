@@ -20,6 +20,8 @@ Powered by PKHeX.Core: https://github.com/kwsch/PKHeX
 
 NOTE: for a list of supported save files / formats, [see the PKHeX README](https://github.com/codemonkey85/PKHeX?tab=readme-ov-file#readme).
 
+PKMDS needs uncompressed RetroArch saves. If your `.srm` is compressed, back up the original and turn off **Save File: Compression** (also called **SaveRAM Compression**) under **Settings → Saving** in RetroArch. Save again in-game, close the game, and upload the newly written `.srm`.
+
 Sprites from: https://github.com/msikma/pokesprite-spritesheet
 
 HOME and game artwork: https://github.com/codemonkey85/sprites (PokeAPI fork).

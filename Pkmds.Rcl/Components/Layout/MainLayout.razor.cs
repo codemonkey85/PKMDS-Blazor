@@ -571,6 +571,11 @@ public partial class MainLayout : IDisposable
             return;
         }
 
+        if (await RetroArchSaveImport.ShowWarningIfCompressedAsync(data, DialogService))
+        {
+            return;
+        }
+
         AppService.ClearSelection();
         ParseSettings.ClearActiveTrainer();
         AppState.SaveFile = null;
