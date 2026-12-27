@@ -9,7 +9,7 @@
     <PackageVersion Include="Octokit" Version="14.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="bUnit" Version="2.15.2" />
+    <PackageVersion Include="bUnit" Version="2.16.3" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="FluentAssertions" Version="8.12.1" />
     <PackageVersion Include="KristofferStrube.Blazor.FileSystemAccess" Version="4.0.0" />
@@ -18,7 +18,7 @@
     <PackageVersion Include="Microsoft.JSInterop" Version="11.0.1" />
     <PackageVersion Include="Microsoft.JSInterop.WebAssembly" Version="11.0.1" />
     <!-- Windows Shell preview-handler PoC only (tools/windows-preview-poc). -->
-    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <PackageVersion Include="MudBlazor" Version="9.17.0" />
     <PackageVersion Include="PKHeX.Core" Version="26.12.2" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.1" />
