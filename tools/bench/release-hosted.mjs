@@ -5,8 +5,8 @@ import {fresh, upgrade} from './release-browser.mjs';
 import {releaseAt, verifyDelivery} from './release-delivery.mjs';
 
 const target = process.argv[2];
-assert.ok(['staging', 'production'].includes(target));
-const staging = target === 'staging';
+assert.ok(['staging', 'production', 'measure-staging'].includes(target));
+const staging = target !== 'production';
 const origin = staging ? 'https://staging.pkmds.app' : 'https://pkmds.app';
 const encoding = staging ? process.env.STAGING_ENCODING : 'gzip';
 assert.ok(['gzip', 'br'].includes(encoding));
@@ -37,7 +37,7 @@ async function deploy() {
 }
 
 try {
-    if (!staging) {
+    if (target !== 'staging') {
         report.delivery = await verifyDelivery(origin, release, encoding);
     } else if (git('ls-tree', '--name-only', 'HEAD', 'service-worker.js')) {
         const previous = await releaseAt('staging-repo');

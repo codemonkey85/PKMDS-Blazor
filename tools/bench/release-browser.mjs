@@ -54,6 +54,10 @@ async function probe(browser, engine, origin, label, run) {
         await page.locator(welcome).waitFor();
         report.welcomeMs = performance.now() - start;
         await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+        if (label === 'fresh') {
+            report.install = await navigation(page);
+            report.installResponses = report.events.length;
+        }
         if (!await page.evaluate(() => !!navigator.serviceWorker.controller)) {
             await page.reload({waitUntil: 'domcontentloaded'});
             await page.locator(welcome).waitFor();
@@ -104,6 +108,21 @@ async function offline(page, cache) {
     await page.context().setOffline(false);
 }
 
+// Worker-only fetches may be missing from Resource Timing. Keep the
+// response events as a separate duplicate-request signal.
+async function navigation(page) {
+    return page.evaluate(() => {
+        const entries = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
+            .filter(entry => new URL(entry.name).origin === location.origin);
+        const assemblies = entries.filter(entry => new URL(entry.name).pathname.endsWith('.wasm'));
+        return {
+            transferBytes: entries.reduce((total, entry) => total + entry.transferSize, 0),
+            assemblies: assemblies.map(entry => ({path: new URL(entry.name).pathname,
+                transferBytes: entry.transferSize, encodedBytes: entry.encodedBodySize}))
+        };
+    });
+}
+
 export async function fresh(origin, release) {
     for (const engine of [chromium, webkit]) {
         await session(engine, origin, 'fresh', async (page, report) => {
@@ -112,6 +131,9 @@ export async function fresh(origin, release) {
             await page.reload({waitUntil: 'domcontentloaded'});
             await page.locator(welcome).waitFor();
             report.warmWelcomeMs = performance.now() - start;
+            report.warm = await navigation(page);
+            console.log(report.name, 'install and warm document transfer bytes',
+                report.install.transferBytes, report.warm.transferBytes, 'warm ms', report.warmWelcomeMs);
             await offline(page, release.cache);
         });
     }

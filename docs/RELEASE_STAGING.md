@@ -48,6 +48,18 @@ include a 1 GB site limit, a recommended 1 GB source repository limit,
 100 GB/month soft bandwidth and a soft 10 builds/hour for branch deployment.
 Check usage before expanding tests or changing plans.
 
+## Repeating a measurement
+
+Run **Measure current staging delivery** on main before and after an isolated
+CDN change. Select the expected response for clients accepting Brotli and
+gzip. This workflow uses the public staging tree with no deployment key or
+publish step. Compare runs only when the recorded staging commit and cache
+match. Delivery JSON counts actual wire body bytes for four assemblies.
+Document Resource Timing in the browser reports includes headers in transfer
+sizes and can miss worker-only requests. Compare response events separately
+and do not infer duplicate transfers from cache hits. Welcome timings include
+automation overhead and serve as a proxy for startup.
+
 ## Verification and recovery
 
 1. Inspect the Actions summary and the staging and production probe artifacts.

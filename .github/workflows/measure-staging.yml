@@ -1,0 +1,49 @@
+name: Measure current staging delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      encoding:
+        description: Expected response to br, gzip
+        type: choice
+        options: [gzip, br]
+        default: gzip
+
+concurrency:
+  group: pkmds-pages-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: codemonkey85/PKMDS-Staging
+          ref: main
+          path: release/wwwroot
+          persist-credentials: false
+      - name: Identify existing build and install browser engines
+        run: |
+          git -C release/wwwroot log -1 --format='%H %s' >> "$GITHUB_STEP_SUMMARY"
+          cd tools/bench
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium webkit
+      - name: Measure the existing build without redeploying
+        env:
+          STAGING_ENCODING: ${{ inputs.encoding }}
+        run: node tools/bench/release-hosted.mjs measure-staging
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: staging-delivery-${{ github.run_attempt }}
+          path: measurements/release/
+          if-no-files-found: ignore
