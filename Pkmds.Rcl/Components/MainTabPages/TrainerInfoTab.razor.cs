@@ -200,7 +200,6 @@ public partial class TrainerInfoTab : IDisposable
         {
             sync();
             MarkEdited();
-            RefreshService.RefreshBoxAndPartyState();
             RefreshService.Refresh();
         }
         finally

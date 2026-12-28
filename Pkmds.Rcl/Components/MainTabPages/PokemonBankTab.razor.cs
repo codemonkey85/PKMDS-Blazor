@@ -600,6 +600,7 @@ public partial class PokemonBankTab : RefreshAwareComponent
             return;
         }
 
+        using var batch = RefreshService.BatchStorageChanges();
         var sent = 0;
         foreach (var entry in toSend)
         {

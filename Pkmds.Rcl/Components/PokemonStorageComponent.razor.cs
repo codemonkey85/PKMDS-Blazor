@@ -13,7 +13,7 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
     private ILegalizationService LegalizationService { get; set; } = null!;
 
     protected override RefreshEvents SubscribeTo =>
-        RefreshEvents.AppState | RefreshEvents.BoxState;
+        RefreshEvents.AppState | RefreshEvents.BoxState | RefreshEvents.PartyState;
 
     private int GetIllegalCountInBox()
     {
@@ -112,7 +112,6 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
     {
         var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Medium);
         await DialogService.ShowAsync<BoxLayoutDialog>("Box Layout", options);
-        RefreshService.RefreshBoxState();
     }
 
     private bool HasAnyExportablePokemon()
@@ -160,7 +159,6 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
         var dialog = await DialogService.ShowAsync<BulkImportDialog>("Bulk Import .pk* Files", options);
 
         await dialog.Result;
-        RefreshService.RefreshBoxAndPartyState();
     }
 
     private async Task OpenBoxListDialog()

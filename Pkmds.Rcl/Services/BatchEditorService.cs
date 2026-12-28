@@ -84,35 +84,56 @@ public sealed class BatchEditorService(
         var modified = 0;
         var skipped = 0;
 
-        await foreach (var (pkm, _, writeBack) in EnumerateScopeWithWriteBackAsync(sav, scope))
+        var boxesChanged = false;
+        var partyChanged = false;
+        try
         {
-            if (pkm is not { Species: > 0 })
+            await foreach (var (pkm, party, writeBack) in EnumerateScopeWithWriteBackAsync(sav, scope))
             {
-                continue;
-            }
-
-            var wasModified = false;
-
-            foreach (var set in sets)
-            {
-                if (processor.Process(pkm, set.Filters, set.Instructions))
+                if (pkm is not { Species: > 0 })
                 {
-                    wasModified = true;
+                    continue;
+                }
+
+                var wasModified = false;
+
+                foreach (var set in sets)
+                {
+                    if (processor.Process(pkm, set.Filters, set.Instructions))
+                    {
+                        wasModified = true;
+                    }
+                }
+
+                if (wasModified)
+                {
+                    writeBack(pkm);
+                    boxesChanged |= !party;
+                    partyChanged |= party;
+                    modified++;
+                }
+                else
+                {
+                    skipped++;
                 }
             }
 
-            if (wasModified)
+        }
+        finally
+        {
+            if (boxesChanged && partyChanged)
             {
-                writeBack(pkm);
-                modified++;
+                refreshService.RefreshBoxAndPartyState();
             }
-            else
+            else if (boxesChanged)
             {
-                skipped++;
+                refreshService.RefreshBoxState();
+            }
+            else if (partyChanged)
+            {
+                refreshService.RefreshPartyState();
             }
         }
-
-        refreshService.Refresh();
         return new BatchEditorSummary(modified, skipped);
     }
 
@@ -251,7 +272,7 @@ public sealed class BatchEditorService(
         }
     }
 
-    private static async IAsyncEnumerable<(PKM Pkm, string Location, Action<PKM> WriteBack)>
+    private static async IAsyncEnumerable<(PKM Pkm, bool Party, Action<PKM> WriteBack)>
         EnumerateScopeWithWriteBackAsync(SaveFile sav, BatchEditorScope scope)
     {
         if (scope is BatchEditorScope.Party or BatchEditorScope.All)
@@ -259,7 +280,7 @@ public sealed class BatchEditorService(
             for (var i = 0; i < sav.PartyCount; i++)
             {
                 var slot = i;
-                yield return (sav.GetPartySlotAtIndex(slot), $"Party {slot + 1}",
+                yield return (sav.GetPartySlotAtIndex(slot), true,
                     pkm => sav.SetPartySlotAtIndex(pkm, slot));
             }
         }
@@ -276,7 +297,7 @@ public sealed class BatchEditorService(
                 {
                     var b = box;
                     var s = slot;
-                    yield return (sav.GetBoxSlotAtIndex(b, s), $"Box {b + 1}, Slot {s + 1}",
+                    yield return (sav.GetBoxSlotAtIndex(b, s), false,
                         pkm => sav.SetBoxSlotAtIndex(pkm, b, s));
                 }
 

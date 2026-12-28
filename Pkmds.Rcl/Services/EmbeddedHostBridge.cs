@@ -113,7 +113,7 @@ public sealed partial class EmbeddedHostBridge
             appState.SaveFileName = fileName;
             appState.BoxEdit?.LoadBox(saveFile.CurrentBox);
 
-            refreshService.RefreshBoxAndPartyState();
+            refreshService.Refresh();
             logger.LogInformation(
                 "Host loaded save: {SaveType} gen {Generation} ({FileName})",
                 saveFile.GetType().Name, saveFile.Generation, fileName);

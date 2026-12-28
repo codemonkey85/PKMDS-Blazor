@@ -30,6 +30,8 @@
 
     <ItemGroup>
         <Using Include="Xunit"/>
+        <Using Include="System.Diagnostics.CodeAnalysis"/>
+        <Compile Include="../Pkmds.Web/Services/RefreshService.cs" Link="Production/RefreshService.cs"/>
     </ItemGroup>
 
 </Project>

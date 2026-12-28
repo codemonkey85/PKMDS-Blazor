@@ -161,6 +161,10 @@ public partial class BulkImportDialog : IDisposable
         }
         finally
         {
+            if (placed.Count > 0)
+            {
+                RefreshService.RefreshBoxAndPartyState();
+            }
             // Capture before nulling so a concurrent component Dispose (which also nulls
             // cts) can't cause us to leak the CTS — exactly one path disposes it.
             var localCts = cts;
@@ -177,8 +181,6 @@ public partial class BulkImportDialog : IDisposable
             OverflowRemaining: overflow.Count - overflowToBank,
             OverflowToBank: overflowToBank)
         { Cancelled = cancelled };
-
-        RefreshService.RefreshBoxAndPartyState();
     }
 
     private async Task<List<(string FileName, byte[] Data)>> LoadSourcesAsync()

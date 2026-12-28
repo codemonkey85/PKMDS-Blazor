@@ -39,6 +39,14 @@ public abstract class RefreshAwareComponent : ComponentBase, IDisposable
         {
             RefreshServiceInternal.OnPartyStateChanged -= StateHasChanged;
         }
+        if (subscribedEvents.HasFlag(RefreshEvents.Selection))
+        {
+            RefreshServiceInternal.OnSelectionChanged -= StateHasChanged;
+        }
+        if (subscribedEvents.HasFlag(RefreshEvents.Sprites))
+        {
+            RefreshServiceInternal.OnSpritesChanged -= StateHasChanged;
+        }
 
         Dispose(true);
         GC.SuppressFinalize(this);
@@ -65,6 +73,14 @@ public abstract class RefreshAwareComponent : ComponentBase, IDisposable
         {
             RefreshServiceInternal.OnPartyStateChanged += StateHasChanged;
         }
+        if (subscribedEvents.HasFlag(RefreshEvents.Selection))
+        {
+            RefreshServiceInternal.OnSelectionChanged += StateHasChanged;
+        }
+        if (subscribedEvents.HasFlag(RefreshEvents.Sprites))
+        {
+            RefreshServiceInternal.OnSpritesChanged += StateHasChanged;
+        }
     }
 
     /// <summary>
@@ -85,5 +101,7 @@ public enum RefreshEvents
     AppState = 1 << 0,
     BoxState = 1 << 1,
     PartyState = 1 << 2,
-    All = AppState | BoxState | PartyState
+    Selection = 1 << 3,
+    Sprites = 1 << 4,
+    All = AppState | BoxState | PartyState | Selection | Sprites
 }

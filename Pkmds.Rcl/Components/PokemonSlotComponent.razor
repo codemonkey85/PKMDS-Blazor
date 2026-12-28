@@ -1,12 +1,16 @@
 @inherits BasePkmdsComponent
 
-@{ RenderObserved?.Invoke(); }
+@{
+    rendered = CaptureView();
+    hasRendered = true;
+    RenderObserved?.Invoke();
+}
 
 <MudPaper Elevation="0"
           @onclick="@HandleClick"
-          title="@(Pokemon is { Species: > 0 } ? GetPokemonTitle() : "Empty slot")"
-          Class="@($"square-slot {(IsBoxOverview ? "box-overview-slot" : "recessed-slot")} {GetClass()} {GetDragClass()} {ImageHelper.GetSpriteCssClass(Pokemon)}")">
-    <div draggable="@(IsDraggable()
+          title="@(rendered.Title ?? "Empty slot")"
+          Class="@($"square-slot {(IsBoxOverview ? "box-overview-slot" : "recessed-slot")} {rendered.Selection} {rendered.Drag} {rendered.Css}")">
+    <div draggable="@(rendered.Draggable
                         ? "true"
                         : "false")"
          @ondragstart="@HandleDragStart"
@@ -20,8 +24,8 @@
          class="w-full h-full aspect-square flex items-center justify-center overflow-hidden p-0 box-border border border-transparent relative">
         @if (Pokemon is not null && Pokemon.Species > 0)
         {
-            var title = GetPokemonTitle();
-            var spritePath = ImageHelper.GetPokemonSpriteFilename(Pokemon);
+            var title = rendered.Title;
+            var spritePath = rendered.Sprite;
             <div class="slot-sprite-layer">
                 @if (IsBoxOverview)
                 {
@@ -53,7 +57,7 @@
                 {
                     @* WebKit starts a request when src is set; establish CORS first (WebKit bug 291793). *@
                     <img @key="spriteUrl"
-                         class="@($"pkm-sprite-hires {GetHiResSizeClass()} {(highResLoaded ? "pkm-sprite-hires--loaded" : string.Empty)}")"
+                         class="@($"pkm-sprite-hires {rendered.Size} {(highResLoaded ? "pkm-sprite-hires--loaded" : string.Empty)}")"
                          crossorigin="anonymous"
                          src="@spriteUrl"
                          title="@title"
@@ -64,19 +68,19 @@
                 }
             </div>
 
-            @if (Pokemon.GetIsShinySafe())
+            @if (rendered.Shine is { } shine)
             {
                 <div class="shiny-indicator-icon"
                      title="Shiny">
                     <img
-                        src="@ImageHelper.GetShinyIndicatorSpriteFileName(ShinyExtensions.GetType(Pokemon) is Shiny.AlwaysSquare)"
+                        src="@ImageHelper.GetShinyIndicatorSpriteFileName(shine is Shiny.AlwaysSquare)"
                         alt="Shiny"
                         class="w-full h-full object-contain"
                         draggable="false">
                 </div>
             }
 
-            @if (!AppState.IsHaXEnabled && GetLegalityStatus() is { } status)
+            @if (!AppState.IsHaXEnabled && rendered.Legality is { } status)
             {
                 <div class="@($"legality-indicator-icon {status switch
                             {
@@ -95,7 +99,7 @@
                 </div>
             }
 
-            @if (IsAlphaPokemon())
+            @if (rendered.Alpha)
             {
                 <div class="alpha-indicator-icon"
                      title="Alpha">
@@ -106,7 +110,7 @@
                 </div>
             }
 
-            @if (GetBattleTeamInfo() is var (teamNumber, isTeamLocked))
+            @if (rendered.Team is var (teamNumber, isTeamLocked))
             {
                 <div class="battle-team-indicator-icon"
                      title="@($"Battle Team {teamNumber}{(isTeamLocked ? " (Locked)" : "")}")">
@@ -127,7 +131,7 @@
                 }
             }
 
-            @if (GetLetsGoPartySlotNumber() is { } partySlot)
+            @if (rendered.Party is { } partySlot)
             {
                 <div class="party-slot-indicator-icon"
                      title="@($"Party Slot {partySlot}")">
@@ -150,8 +154,8 @@
             }
             else if (Pokemon.HeldItem != 0)
             {
-                var itemTitle = GetItemTitle();
-                var itemPath = ImageHelper.GetItemSpriteFilename(Pokemon.HeldItem, Pokemon.Context);
+                var itemTitle = rendered.ItemTitle;
+                var itemPath = rendered.Item;
                 <div class="held-item-icon">
                     @if (IsBoxOverview)
                     {
@@ -178,7 +182,7 @@
                 </div>
             }
 
-            @if (GetStatusOverlaySpriteFileName() is { } statusSprite)
+            @if (rendered.Status is { } statusSprite)
             {
                 <div class="status-indicator-icon"
                      title="Status Condition">
