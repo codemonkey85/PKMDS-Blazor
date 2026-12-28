@@ -75,6 +75,9 @@ jobs:
       - name: Verify Bank backup recovery in Chromium
         run: node --test tools/bench/bank-recovery.test.mjs
 
+      - name: Compare fresh and cached slot legality on desktop and mobile viewports
+        run: node tools/bench/run-bench.mjs --label ci-slots --site release/wwwroot --suite slots --runs 1 --compression br
+
       - name: Measure Bank reads and verify paging in isolated Chromium
         run: |
           for suite in bank bank-ui; do
@@ -94,6 +97,7 @@ jobs:
         with:
           name: description-browser-smoke
           path: |
+            measurements/ci-slots*
             measurements/ci-bank*
             measurements/ci-descriptions*
             measurements/ci-crypto*

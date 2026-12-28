@@ -8,6 +8,9 @@ public partial class PokemonSlotComponent : IDisposable
     // Actual URLs distinguish games, forms, genders and styles, including shared Trade slots.
     private static readonly HashSet<string> HighResLoadedUrls = new(StringComparer.Ordinal);
 
+    // Set only by the isolated, single-editor browser fixture.
+    internal static Action? RenderObserved { get; set; }
+
     private bool highResLoaded;
     private bool isDragOverWithExternalFile;
     private string? highResUrl;
@@ -139,7 +142,7 @@ public partial class PokemonSlotComponent : IDisposable
             return;
         }
 
-        legalityStatus = LegalityUi.GetStatus(AppService.GetLegalityAnalysis(pokemon, isParty: IsPartySlot));
+        legalityStatus = AppService.GetSlotLegality(pokemon, BoxNumber, SlotNumber, IsPartySlot);
     }
 
     private string GetPokemonTitle() => Pokemon is { Species: > 0 }

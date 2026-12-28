@@ -4,10 +4,6 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
 {
     internal static bool UsesLetsGoStorage(SaveFile saveFile) => saveFile is SAV7b;
 
-    private int cachedBoxNumber = -1;
-
-    private int illegalCountInBox;
-
     private bool isLegalizingBox;
     private CancellationTokenSource? legalizeBoxCts;
     private double legalizeBoxPercent;
@@ -23,17 +19,10 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
     {
         if (AppState.SaveFile is not { } saveFile || AppState.BoxEdit is not { } boxEdit)
         {
-            illegalCountInBox = 0;
-            cachedBoxNumber = -1;
             return 0;
         }
 
         var box = boxEdit.CurrentBox;
-        if (box == cachedBoxNumber && !isLegalizingBox)
-        {
-            return illegalCountInBox;
-        }
-
         var count = 0;
         for (var slot = 0; slot < saveFile.BoxSlotCount; slot++)
         {
@@ -43,19 +32,14 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
                 continue;
             }
 
-            var la = AppService.GetLegalityAnalysis(pkm);
-            if (LegalityUi.GetStatus(la) == LegalityStatus.Illegal)
+            if (AppService.GetSlotLegality(pkm, box, slot) == LegalityStatus.Illegal)
             {
                 count++;
             }
         }
 
-        illegalCountInBox = count;
-        cachedBoxNumber = box;
         return count;
     }
-
-    private void InvalidateIllegalCount() => cachedBoxNumber = -1;
 
     private void GoToNextBox()
     {
@@ -176,7 +160,6 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
         var dialog = await DialogService.ShowAsync<BulkImportDialog>("Bulk Import .pk* Files", options);
 
         await dialog.Result;
-        InvalidateIllegalCount();
         RefreshService.RefreshBoxAndPartyState();
     }
 
@@ -267,9 +250,6 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
 
             targets.Add((slot, pkm));
         }
-
-        illegalCountInBox = targets.Count;
-        cachedBoxNumber = box;
 
         if (targets.Count == 0)
         {
@@ -387,7 +367,6 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
         legalizeBoxCts.Dispose();
         legalizeBoxCts = null;
 
-        InvalidateIllegalCount();
         RefreshService.RefreshBoxState();
     }
 

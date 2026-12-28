@@ -17,11 +17,15 @@ internal static class BunitTestHelpers
     /// Loads a save file and constructs the matching service instances.
     /// </summary>
     internal static (SaveFile SaveFile, TestAppState AppState, TestRefreshService RefreshService, AppService AppService)
-        LoadSave(string saveFileName)
+        LoadSave(string saveFileName, string? logicalName = null)
     {
         var data = File.ReadAllBytes(Path.Combine(TestFilesPath, saveFileName));
-        SaveUtil.TryGetSaveFile(data, out var saveFile, saveFileName)
-            .Should().BeTrue($"'{saveFileName}' must load successfully");
+        // PKHeX's memory overload can return a raw save without recording its
+        // filename. Use the browser loader for cases that depend on metadata.
+        var loaded = logicalName is null
+            ? SaveUtil.TryGetSaveFile(data, out var saveFile, saveFileName)
+            : SaveFileLoader.TryLoad(data, logicalName, out saveFile, out _);
+        loaded.Should().BeTrue($"'{saveFileName}' must load successfully");
         ParseSettings.InitFromSaveFileData(saveFile!);
         var appState = new TestAppState { SaveFile = saveFile };
         var refreshService = new TestRefreshService();
@@ -62,11 +66,20 @@ internal static class BunitTestHelpers
 
 // ── Stub implementations ──────────────────────────────────────────────────────
 
-internal class TestAppState : IAppState
+internal class TestAppState : IAppState, ISlotLegalityHost
 {
     public string CurrentLanguage { get; set; } = "en";
     public int CurrentLanguageId => 2;
-    public SaveFile? SaveFile { get; set; }
+    public SlotLegalityCache? SlotLegality { get; private set; }
+    public SaveFile? SaveFile
+    {
+        get;
+        set
+        {
+            field = value;
+            SlotLegality = value is null ? null : new(value);
+        }
+    }
     public BoxEdit? BoxEdit => null;
     public PKM? CopiedPokemon { get; set; }
     public int? SelectedBoxNumber { get; set; }

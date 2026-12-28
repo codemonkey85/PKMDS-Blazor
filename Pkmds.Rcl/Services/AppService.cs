@@ -1441,6 +1441,10 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
     public IReadOnlyList<ComboItem> GetConsoleRegionComboItems() =>
         GameInfo.FilteredSources.ConsoleRegions;
 
+    public LegalityStatus GetSlotLegality(PKM pokemon, int? box, int slot, bool isParty = false) =>
+        (AppState as ISlotLegalityHost)?.SlotLegality?.Get(this, pokemon, box, slot, isParty)
+        ?? LegalityUi.GetStatus(GetLegalityAnalysis(pokemon, isParty));
+
     public LegalityAnalysis GetLegalityAnalysis(PKM pkm, bool isParty = false)
     {
         // PKHeX's per-format SetPKM hook (e.g. SAV8BS.SetPKM → pb8.UpdateHandler)

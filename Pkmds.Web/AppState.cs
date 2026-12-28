@@ -5,7 +5,7 @@
 /// This record holds the global state for the PKMDS application including the current save file,
 /// selected slots, clipboard data, and UI preferences.
 /// </summary>
-public record AppState : IAppState
+public record AppState : IAppState, ISlotLegalityHost
 {
     /// <inheritdoc />
     public PKM? CopiedPokemon { get; set; }
@@ -22,6 +22,8 @@ public record AppState : IAppState
         }
     } = GameLanguage.DefaultLanguage;
 
+    public SlotLegalityCache? SlotLegality { get; private set; }
+
     /// <inheritdoc />
     public SaveFile? SaveFile
     {
@@ -29,6 +31,7 @@ public record AppState : IAppState
         set
         {
             field = value;
+            SlotLegality = value is null ? null : new(value);
             // Re-initialize localized strings when save file changes
             LocalizeUtil.InitializeStrings(CurrentLanguage, SaveFile, IsHaXEnabled);
 
