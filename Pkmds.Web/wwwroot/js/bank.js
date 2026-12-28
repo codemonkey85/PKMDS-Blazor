@@ -173,13 +173,11 @@ export async function exportAll() {
     return encoder.encode(json);
 }
 
-function isValidEntry(entry) {
+function isBankRecord(entry) {
     return entry !== null &&
         typeof entry === "object" &&
         !Array.isArray(entry) &&
-        typeof entry.bytesBase64 === "string" && entry.bytesBase64.trim() !== "" &&
-        entry.meta !== null && typeof entry.meta === "object" &&
-        typeof entry.meta.ext === "string" && entry.meta.ext.trim() !== "";
+        (Object.hasOwn(entry, "bytesBase64") || typeof entry.meta?.ext === "string");
 }
 
 export async function importAll(jsonBytes) {
@@ -198,20 +196,20 @@ export async function importAll(jsonBytes) {
         throw new Error("Invalid bank import file: expected an array of entries.");
     }
 
-    // Filter out entries that are missing required fields (e.g. from a future or
-    // corrupt export) so they don't create records that can't be rehydrated later.
-    const valid = entries.filter(isValidEntry);
+    // Restore recognizable Bank rows even when the current parser can't display them.
+    // Reject unrelated JSON before writing anything instead of silently importing a subset.
+    if (!entries.every(isBankRecord)) {
+        throw new Error("Unrecognized Bank record. No entries were imported.");
+    }
 
     const db = await openDb();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE, "readwrite");
         const store = tx.objectStore(STORE);
 
-        for (const entry of valid) {
+        for (const entry of entries) {
             // Strip the id so IndexedDB auto-assigns a new one (avoids conflicts).
-            // Normalize addedAt to an ISO string — a non-string value (e.g. a number
-            // from an older or hand-edited export) would survive isValidEntry but
-            // then fail RawEntry.AddedAt deserialization in C#, preventing bank load.
+            // Keep the existing timestamp fallback for older or hand-edited exports.
             const {id: _id, addedAt: rawAddedAt, ...rest} = entry;
             const addedAt = (typeof rawAddedAt === "string" && rawAddedAt.trim() !== "")
                 ? rawAddedAt
@@ -219,7 +217,7 @@ export async function importAll(jsonBytes) {
             store.add({...rest, addedAt});
         }
 
-        tx.oncomplete = () => resolve(valid.length);
+        tx.oncomplete = () => resolve(entries.length);
         tx.onerror = (event) => reject(event.target.error);
         tx.onabort = (event) => reject(event.target.error ?? new Error("Transaction aborted"));
     });

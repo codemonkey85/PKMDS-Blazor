@@ -79,7 +79,8 @@ public class BankServiceTests
         using var _ = context;
         await using var disposable = service;
 
-        var entries = await service.GetAllAsync();
+        var (entries, unreadable) = await service.GetAllAsync();
+        unreadable.Should().BeEmpty();
 
         entries.Select(entry => entry.Id).Should().Equal(10, 11, 12);
         for (var i = 0; i < entries.Count; i++)
@@ -92,6 +93,92 @@ public class BankServiceTests
             entries[i].AddedAt.Offset.Should().Be(addedAt.Offset);
             raw[i].BytesBase64.Should().Be(Convert.ToBase64String(stored[i]));
         }
+    }
+
+    [Fact]
+    public async Task MixedRecords_ReadAndDuplicateChecksNeverDeleteAndBackupIncludesEveryRow()
+    {
+        await using var context = new BunitContext();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var pokemon = new PK9 { Species = 25, Version = GameVersion.SL };
+        var encoded = Convert.ToBase64String(GetStoredData(pokemon));
+        var backup = System.Text.Encoding.UTF8.GetBytes($$$"""
+            [
+              {"id":10,"bytesBase64":"invalid!","meta":{"ext":"pk9","tag":"keep me"}},
+              {"id":11,"bytesBase64":"{{{encoded}}}","meta":{"ext":"pk9","tag":"évent"}},
+              {"id":12,"bytesBase64":"AQID","meta":{"ext":"pk9"}},
+              {"id":13,"bytesBase64":"{{{encoded}}}"},
+              {"id":14,"bytesBase64":"{{{encoded}}}","meta":null},
+              {"id":15,"bytesBase64":"{{{encoded}}}","meta":{"ext":"future"}}
+            ]
+            """);
+        module.Setup<byte[]>("exportAll").SetResult(backup);
+        await using var service = new BankService(context.Services.GetRequiredService<IJSRuntime>());
+
+        var result = await service.GetAllAsync();
+        result.TotalCount.Should().Be(6);
+        result.UnreadableIds.Should().Equal(10, 12, 13, 14, 15);
+        var entry = result.Entries.Should().ContainSingle().Which;
+        entry.Id.Should().Be(11);
+        entry.Tag.Should().Be("évent");
+        GetStoredData(entry.Pokemon).Should().Equal(GetStoredData(pokemon));
+
+        (await service.IsDuplicateAsync(pokemon)).Should().BeTrue();
+        var (unique, duplicates) = await service.PartitionDuplicatesAsync([pokemon]);
+        unique.Should().BeEmpty();
+        duplicates.Should().ContainSingle().Which.Should().BeSameAs(pokemon);
+        (await service.ExportAsync()).Should().Equal(backup);
+        module.Invocations.Should().OnlyContain(call => call.Identifier == "exportAll");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task UnreadableRecords_AreReportedOnEveryReadPath(int legacyLevel)
+    {
+        var (service, context) = CreateService(
+            [new() { Id = 42, BytesBase64 = "!", Meta = new() { Ext = "pk5" } }], legacyLevel);
+        await using var ctx = context;
+        await using var disposable = service;
+
+        var result = await service.GetAllAsync();
+
+        result.Entries.Should().BeEmpty();
+        result.UnreadableIds.Should().Equal(42);
+        context.JSInterop.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BankTab_IncompatibleMetadataKeepsBackupAvailableAndReadableCardsVisible(bool includeReadable)
+    {
+        var state = new TestAppState();
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        context.Services.AddScoped<IBankService, BankService>();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var encoded = Convert.ToBase64String(GetStoredData(new PK9 { Species = 25, Version = GameVersion.SL }));
+        var healthy = includeReadable ? $$$""",{"id":8,"bytesBase64":"{{{encoded}}}","meta":{"ext":"pk9"}}""" : "";
+        var backup = System.Text.Encoding.UTF8.GetBytes($$$"""
+            [{"id":7,"bytesBase64":"AQID","meta":{"ext":42}}{{{healthy}}}]
+            """);
+        module.Setup<byte[]>("exportAll").SetResult(backup);
+        context.Render<MudPopoverProvider>();
+
+        var cut = context.Render<PokemonBankTab>();
+
+        cut.WaitForAssertion(() => cut.Find("details").TextContent.Should().Contain("7"));
+        cut.Markup.Should().NotContain("The Pokémon Bank is empty");
+        cut.FindAll(".bank-card").Count.Should().Be(includeReadable ? 1 : 0);
+        var export = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Export All");
+        export.HasAttribute("disabled").Should().BeFalse();
+        await export.ClickAsync(new());
+        context.JSInterop.Invocations.Single(call => call.Identifier == "showFilePickerAndWrite")
+            .Arguments[1].Should().BeEquivalentTo(backup);
+        module.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
     }
 
     [Fact]
@@ -123,13 +210,13 @@ public class BankServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsync_EmptyBank_ReturnsEmptyList()
+    public async Task GetAllAsync_EmptyBank_ReturnsZeroRecords()
     {
         var (service, ctx) = CreateService();
 
         var result = await service.GetAllAsync();
 
-        result.Should().BeEmpty();
+        result.TotalCount.Should().Be(0);
 
         await service.DisposeAsync();
         ctx.Dispose();

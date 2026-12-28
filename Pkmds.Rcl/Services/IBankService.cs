@@ -5,8 +5,8 @@ namespace Pkmds.Rcl.Services;
 /// </summary>
 public interface IBankService
 {
-    /// <summary>Returns all stored Pokémon entries.</summary>
-    Task<IReadOnlyList<BankEntry>> GetAllAsync();
+    /// <summary>Reads available Pokémon and reports unreadable IDs without changing stored data.</summary>
+    Task<BankReadResult> GetAllAsync();
 
     /// <summary>Adds a single Pokémon to the bank.</summary>
     Task AddAsync(PKM pkm, string? tag = null, string? sourceSave = null);

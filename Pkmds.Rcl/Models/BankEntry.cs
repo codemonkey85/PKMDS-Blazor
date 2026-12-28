@@ -9,3 +9,9 @@ public sealed record BankEntry
     public string? SourceSave { get; init; }
     public DateTimeOffset AddedAt { get; init; }
 }
+
+/// <summary>Unreadable records stay in IndexedDB and are included in the full JSON backup.</summary>
+public sealed record BankReadResult(IReadOnlyList<BankEntry> Entries, IReadOnlyList<long> UnreadableIds)
+{
+    public int TotalCount => Entries.Count + UnreadableIds.Count;
+}

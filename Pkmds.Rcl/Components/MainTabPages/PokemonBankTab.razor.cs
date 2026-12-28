@@ -10,7 +10,9 @@ public partial class PokemonBankTab : RefreshAwareComponent
     private readonly HashSet<long> selectedIds = [];
     private int currentPage = 1;
 
-    private List<BankEntry> entries = [];
+    private IReadOnlyList<BankEntry> entries = [];
+    private IReadOnlyList<long> unreadableIds = [];
+    private bool readFailed;
     private List<BankEntry> filteredEntries = [];
 
     private IBrowserFile? importFile;
@@ -22,6 +24,8 @@ public partial class PokemonBankTab : RefreshAwareComponent
     private string searchText = string.Empty;
     private bool shinyOnly;
     private bool showBackupReminder;
+
+    private bool IsBankEmpty => !readFailed && entries.Count == 0 && unreadableIds.Count == 0;
 
     private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)filteredEntries.Count / pageSize));
 
@@ -49,9 +53,33 @@ public partial class PokemonBankTab : RefreshAwareComponent
         isLoading = true;
         StateHasChanged();
 
-        entries = [.. await BankService.GetAllAsync()];
+        try
+        {
+            (entries, unreadableIds) = await BankService.GetAllAsync();
+            readFailed = false;
+        }
+        catch (Exception ex) when (ex is JsonException or JSException)
+        {
+            // Full backup uses the raw export and can still work if the .NET read failed.
+            readFailed = true;
+            entries = [];
+            unreadableIds = [];
+        }
+        finally
+        {
+            isLoading = false;
+        }
 
-        isLoading = false;
+        if (selectedIds.Count > 0)
+        {
+            var previousCount = selectedIds.Count;
+            selectedIds.IntersectWith(entries.Select(entry => entry.Id));
+            if (selectedIds.Count != previousCount)
+            {
+                Snackbar.Add("Some selected entries are no longer available. Review your selection.", Severity.Warning);
+            }
+        }
+
         ApplyFilter();
     }
 
@@ -211,7 +239,10 @@ public partial class PokemonBankTab : RefreshAwareComponent
             {
                 await BankService.ImportAsync(data);
                 await ReloadAsync();
-                Snackbar.Add("Bank imported successfully.", Severity.Success);
+                if (!readFailed && unreadableIds.Count == 0)
+                {
+                    Snackbar.Add("Bank imported successfully.", Severity.Success);
+                }
                 return;
             }
 
