@@ -1,0 +1,108 @@
+# Staging Brotli experiment (#1475)
+
+The test uses the [same Pages build](https://github.com/codemonkey85/PKMDS-Staging/commit/b912d62f9dbfe49137d6a4d777f3ed684a87f723)
+at `staging.pkmds.app` throughout. Production remains on GitHub Pages without
+the proxy. Do not reuse staging routes for production.
+
+## Response body sizes
+
+GET requests offered `br, gzip` at the original fingerprinted URLs.
+The direct and default proxy responses used gzip. An ordered compression
+rule enabled dynamic Brotli. A staging Worker selected the already compressed
+file. All four responses and their gzip and identity fallbacks decoded to
+the original bytes, with WASM MIME type and `Vary: Accept-Encoding`.
+
+| Assembly | Pages / default proxy | Brotli rule | Worker |
+| --- | ---: | ---: | ---: |
+| PKHeX.Core | 4,363,803 | 3,635,615 | 2,633,834 |
+| dotnet.native | 1,196,774 | 1,168,182 | 963,536 |
+| Pkmds.Rcl | 790,325 | 733,852 | 584,903 |
+| MudBlazor | 749,842 | 722,335 | 577,910 |
+| Total bytes | 7,100,744 | 6,259,984 | 4,760,183 |
+
+Each probe compared the uncompressed body with the staged release and
+checked the original service worker stamp. The Worker also returned gzip
+for `br;q=0, gzip` and passed through an omitted encoding header.
+
+The rule saved 11.8% and the Worker saved 33.0% across these files.
+A new app build may change fingerprints and sizes.
+
+## Browser observations
+
+The same build ran in disposable Chromium 161 and WebKit 27.2 profiles on
+Ubuntu Actions runners. Each row gives one observation per engine. Startup
+measures navigation to the welcome screen, not the first accepted edit.
+Transfer totals are document Resource Timing in decimal MB and can omit
+worker-only fetches. Compare sizes first. The runs were not paired on the
+same machine and single timings do not establish a speedup.
+
+| Delivery | Chromium MB | Cold / warm ms | WebKit MB | Cold / warm ms |
+| --- | ---: | ---: | ---: | ---: |
+| [Pages](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52215533090) | 9.85 | 2369 / 971 | 9.87 | 2354 / 1844 |
+| [Default proxy](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52216189899) | 9.85 | 2400 / 727 | 9.87 | 1764 / 1067 |
+| [Explicit compression](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52216625688) | 9.01 | 2420 / 781 | 9.02 | 1992 / 1169 |
+| [Worker](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52217356481) | 7.51 | 1487 / 810 | 7.52 | 1994 / 1249 |
+
+Both engines completed offline reloads. The middle two experiments failed
+the separate delivery check for the cache policy and HTML changes described
+below. The final Worker run passed all delivery checks and a second fresh
+install. Warm document transfers were 0 bytes in Chromium and 654–663 bytes
+in WebKit. Chromium observed seven matching HTTP 200 responses on one Worker
+install, including repeated PKHeX.Core, Pkmds.Rcl and MudBlazor responses.
+WebKit observed four. Document timing counted one body per assembly. Browser
+routing affects HTTP caching and response events cannot prove network bytes
+for worker-only fetches. Measure unrestricted browser and Worker request
+counts before assuming the full install saves 33%. A separate conditional GET with the
+Worker's own PKHeX.Core ETag reproduced a second 2,633,834-byte response.
+The Worker now compares If-None-Match against the selected Brotli sibling
+and returns a bodyless 304 on a match. Repeat this check with a stale tag
+as well, which must return 200 with the complete assembly. This saves bytes
+when the browser sends a validator. It does not remove a Worker invocation.
+
+## Constraints
+
+- The default proxy sent `max-age=14400` for the service worker. The exact-host
+  cache rule `pkmds_staging_origin_ttl` restored the Pages value of 600 seconds.
+  The `pkmds_staging_wasm_brotli` rule prefers Brotli then gzip only for WASM
+  under `/_framework/` on staging.
+- Cloudflare inserted a Web Analytics beacon on HTML navigation. A request
+  with `Accept: */*` missed that change. The staging-only configuration
+  rule `pkmds_staging_disable_rum` sets `disable_rum` to true. The navigation
+  response and both generic request variants now match the published file.
+  Keep the shell hash check.
+- The [Worker module](../tools/staging-brotli.mjs) has no bindings, preview
+  hostname or workers.dev endpoint. The four HTTPS routes use
+  `staging.pkmds.app/_framework/` plus each assembly name above and `.*`.
+  Check that every route is **Fail open** in the dashboard after creation.
+  In this experiment new routes defaulted to blocking on quota exhaustion.
+  The dashboard confirmed **Fail open** after saving all four routes.
+  The script also passes through on exceptions. A missing, redirected or
+  already encoded sibling falls back to the original request.
+- [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)
+  allows 100,000 requests per day across the account. Four to seven requests
+  would allow roughly 14,000–25,000 installs if nothing else invokes the
+  Worker. Budget for service worker installation, retries, updates and bots.
+  Do not assume one document equals one install. Quota exhaustion was not
+  forced. No paid plan is needed for the prototype.
+- The snapshot has 3,666 files including staging metadata and a largest
+  asset of 17,243,421 bytes. It fits the [Workers Static Assets limits](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
+  of 20,000 files on Free and 25 MiB per file. Switching hosts would require
+  a second deployment path, hostname migration, and fresh evidence of
+  precompressed delivery, update and rollback behavior. Retain GitHub Pages
+  unless an alternative proves a measurable advantage.
+
+## Deployment and rollback
+
+Keep the staging environment's `STAGING_ENCODING` set to `br` only while
+testing the proxy and rules. Repeat **Measure current staging delivery** from
+[the release runbook](RELEASE_STAGING.md) before and after each change.
+Require valid TLS, unchanged HTML, both browser engines, the prior-version
+upgrade and real installed Safari checks. Do not switch production DNS
+without a separate decision. Any future rollout must keep the production
+origin, disclose the quota risk and update the production encoding check.
+
+To back out the Worker, remove only the four staging routes. The Brotli
+rule remains the fallback. To return to the production baseline, restore
+DNS-only mode on the staging CNAME, reset `STAGING_ENCODING` to `gzip`
+and check the unchanged build after DNS propagation. Do not touch other
+zone records or browser storage.
