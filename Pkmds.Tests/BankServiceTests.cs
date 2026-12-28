@@ -1,3 +1,5 @@
+using MudBlazor.Extensions;
+
 namespace Pkmds.Tests;
 
 /// <summary>
@@ -179,6 +181,72 @@ public class BankServiceTests
         context.JSInterop.Invocations.Single(call => call.Identifier == "showFilePickerAndWrite")
             .Arguments[1].Should().BeEquivalentTo(backup);
         module.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
+    }
+
+    [Theory]
+    [InlineData("removed")]
+    [InlineData("unreadable")]
+    [InlineData("unchanged")]
+    public async Task BankTab_ReloadKeepsReadableSelectionsAndWarnsOnlyWhenSelectionShrinks(string change)
+    {
+        var state = new TestAppState();
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        context.Services.AddScoped<IBankService, BankService>();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var encoded = Convert.ToBase64String(GetStoredData(new PK9 { Species = 25, Version = GameVersion.SL }));
+        var rows = Enumerable.Range(1, 4).Select(id => new BankService.RawEntry
+        {
+            Id = id,
+            BytesBase64 = encoded,
+            Meta = new() { Ext = "pk9" }
+        }).ToList();
+        var reloading = false;
+        module.Setup<byte[]>("exportAll", _ => !reloading)
+            .SetResult(JsonSerializer.SerializeToUtf8Bytes(rows.ToArray(), BankService.BankJsonContext.Default.RawEntryArray));
+
+        // Removing unselected ID 4 triggers a real reload. Simulate a concurrent change to selected ID 1.
+        rows.RemoveAt(3);
+        if (change == "removed")
+        {
+            rows.RemoveAt(0);
+        }
+        else if (change == "unreadable")
+        {
+            rows[0].BytesBase64 = "invalid!";
+        }
+        module.Setup<byte[]>("exportAll", _ => reloading)
+            .SetResult(JsonSerializer.SerializeToUtf8Bytes(rows.ToArray(), BankService.BankJsonContext.Default.RawEntryArray));
+        context.Render<MudPopoverProvider>();
+        var dialogs = context.Render<MudDialogProvider>();
+        var cut = context.Render<PokemonBankTab>();
+        var boxes = cut.FindComponents<MudCheckBox<bool>>();
+        await cut.InvokeAsync(() => boxes[0].Instance.ValueChanged.InvokeAsync(true));
+        await cut.InvokeAsync(() => boxes[2].Instance.ValueChanged.InvokeAsync(true));
+        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Export .pk* (2)");
+
+        reloading = true;
+        var remove = cut.FindAll("button[title='Remove from bank']").Last().ClickAsync(new());
+        dialogs.WaitForAssertion(() => dialogs.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Remove"));
+        await dialogs.FindAll("button").Single(button => button.TextContent.Trim() == "Remove").ClickAsync(new());
+        await remove;
+
+        var selected = cut.FindComponents<MudCheckBox<bool>>().Select(box => box.Instance.GetState(x => x.Value));
+        var warnings = context.Services.GetRequiredService<ISnackbar>().ShownSnackbars
+            .Where(snackbar => snackbar.Severity == MudBlazor.Severity.Warning);
+        if (change == "unchanged")
+        {
+            selected.Should().Equal(true, false, true);
+            cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Export .pk* (2)");
+            warnings.Should().BeEmpty();
+        }
+        else
+        {
+            selected.Should().Equal(false, true);
+            cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Export .pk* (1)");
+            warnings.Should().ContainSingle().Which.Message.Should().Contain("Some selected entries are no longer available");
+        }
     }
 
     [Fact]
