@@ -89,7 +89,13 @@ public class SlotLegalityCacheTests
         await cut.InvokeAsync(refresh.RefreshSelection);
         cache.Analyses.Should().Be(1);
         clock.Now = clock.Now.AddSeconds(1);
-        await cut.InvokeAsync(refresh.RefreshSelection);
+        await cut.InvokeAsync(() =>
+        {
+            refresh.RefreshSelection();
+            refresh.RefreshSelection();
+            cache.Analyses.Should().Be(1, "offscreen indicators must not block selection");
+        });
+        await cache.IndicatorRefresh;
         cache.Analyses.Should().Be(2);
         await cut.InvokeAsync(refresh.RefreshSelection);
         cache.Analyses.Should().Be(2);
@@ -97,7 +103,40 @@ public class SlotLegalityCacheTests
         clock.Now = clock.Now.AddDays(1);
         app.GetSlotLegality(pokemon, 0, 1);
         await cut.InvokeAsync(refresh.RefreshSelection);
+        await cache.IndicatorRefresh;
         cache.Analyses.Should().Be(4, "each slot tracks the dates of its own indicator");
+    }
+
+    [Fact]
+    public async Task DateRefreshYieldsBetweenGroupsAndSkipsDisposedSlots()
+    {
+        var (save, state, _, _) = BunitTestHelpers.LoadSave("moon.sav");
+        var clock = new Clock();
+        var cache = state.SlotLegality = new SlotLegalityCache(save, clock);
+        var refresh = new Pkmds.Web.Services.RefreshService(state);
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        var cut = ctx.Render<PokemonSlotComponent>(p => p
+            .Add(c => c.IsPartySlot, true)
+            .Add(c => c.SlotNumber, 0)
+            .Add(c => c.Pokemon, save.GetPartySlotAtIndex(0))
+            .Add(c => c.OnSlotClick, EventCallback.Empty)
+            .Add(c => c.GetClassFunction, () => string.Empty));
+        var completed = 0;
+        await cut.InvokeAsync(() =>
+        {
+            clock.Now = clock.Now.AddDays(1);
+            refresh.RefreshSelection();
+            cut.Instance.Dispose();
+            for (var i = 0; i < 16; i++)
+            {
+                cache.QueueIndicator(() => completed++);
+            }
+            completed.Should().Be(0);
+        });
+        await cache.IndicatorRefresh;
+        completed.Should().Be(16);
+        cache.Analyses.Should().Be(1);
     }
 
     [Fact]

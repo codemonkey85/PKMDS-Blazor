@@ -244,6 +244,48 @@ public class BankServiceTests
     }
 
     [Fact]
+    public async Task BankTab_DeletingLastKnownRowRechecksTheIndexBeforeDisablingBackup()
+    {
+        var state = new TestAppState();
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        context.Services.AddScoped<IBankService, BankService>();
+        context.Render<MudPopoverProvider>();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var rows = ApplicationBenchmarkFixtures.CreatePokemon(2);
+        var replaced = false;
+        for (var i = 0; i < 2; i++)
+        {
+            var index = i;
+            var pokemon = rows[i];
+            var summary = new BankSummary(i + 1, pokemon.Species, pokemon.Nickname, pokemon.IsShiny,
+                pokemon.Extension, null, null, null);
+            module.Setup<byte[]>("readSummaries", _ => replaced == (index == 1)).SetResult(
+                JsonSerializer.SerializeToUtf8Bytes(new BankService.IndexResponse(1, [summary]),
+                    BankService.BankJsonContext.Default.IndexResponse));
+            var record = new BankService.RawEntry
+            {
+                Id = i + 1,
+                Meta = new() { Ext = pokemon.Extension },
+                BytesBase64 = Convert.ToBase64String(GetStoredData(pokemon))
+            };
+            module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!)[0] == record.Id &&
+                call.Arguments[1] is true && replaced == (index == 1)).SetResult(
+                JsonSerializer.SerializeToUtf8Bytes([record], BankService.BankJsonContext.Default.RawEntryArray));
+        }
+
+        module.Setup<byte[]>("readByIds", call => replaced && ((long[])call.Arguments[0]!)[0] == 1)
+            .SetResult("[null]"u8.ToArray());
+        var cut = context.Render<PokemonBankTab>();
+        cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0000");
+        replaced = true;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export .pk* Files").ClickAsync(new());
+        cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0001");
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export All").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task BankTab_SlowerFirstPageCannotReplaceNewerFilter()
     {
         var state = new TestAppState();

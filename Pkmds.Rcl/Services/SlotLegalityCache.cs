@@ -36,6 +36,32 @@ public sealed class SlotLegalityCache(SaveFile save, TimeProvider? clock = null)
         return allocated;
     }
 
+    // Let's Go mounts up to 1,000 slots at once. Share one yielding queue
+    // per save instead of starting one timer per stale indicator.
+    private readonly Queue<Action> pendingIndicators = [];
+    internal Task IndicatorRefresh { get; private set; } = Task.CompletedTask;
+
+    internal void QueueIndicator(Action refresh)
+    {
+        pendingIndicators.Enqueue(refresh);
+        if (IndicatorRefresh.IsCompleted)
+        {
+            IndicatorRefresh = RefreshIndicatorsAsync();
+        }
+    }
+
+    private async Task RefreshIndicatorsAsync()
+    {
+        while (pendingIndicators.Count > 0)
+        {
+            await Task.Delay(1);
+            for (var i = 0; i < 8 && pendingIndicators.TryDequeue(out var refresh); i++)
+            {
+                refresh();
+            }
+        }
+    }
+
     internal (DateOnly Local, DateOnly Go) CurrentDates => CaptureDates(clock ?? TimeProvider.System);
 
     internal static (DateOnly Local, DateOnly Go) CaptureDates(TimeProvider time)

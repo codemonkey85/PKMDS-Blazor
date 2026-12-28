@@ -133,7 +133,7 @@ public partial class BankService
         return rows;
     }
 
-    private ValueTask<byte[]> ReadBatchAsync(long[] ids) => module!.InvokeAsync<byte[]>("readByIds", ids);
+    private ValueTask<byte[]> ReadBatchAsync(long[] ids) => module!.InvokeAsync<byte[]>("readByIds", ids, true);
 
     internal sealed record IndexResponse(double ReadMs, BankSummary[] Rows);
 }

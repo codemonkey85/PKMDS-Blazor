@@ -280,13 +280,15 @@ export async function readSummaries() {
 
 // Requests are queued synchronously to keep the transaction alive in WebKit.
 // A null slot means a concurrent deletion. A stored ID-only row is still unreadable.
-export async function readByIds(ids) {
+// Old tabs still require a record with an ID for every requested position.
+export async function readByIds(ids, distinguishMissing = false) {
     const db = await openDb();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE, 'readonly');
         const store = tx.objectStore(STORE);
         const requests = ids.map(id => store.get(id));
-        tx.oncomplete = () => resolve(encode(requests.map(r => r.result === undefined ? null : original(r.result))));
+        tx.oncomplete = () => resolve(encode(requests.map((r, i) =>
+            r.result === undefined ? (distinguishMissing ? null : {id: ids[i]}) : original(r.result))));
         tx.onabort = () => reject(tx.error ?? new Error('Bank read aborted'));
     });
 }

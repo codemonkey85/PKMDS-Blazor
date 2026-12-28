@@ -59,10 +59,15 @@ test('Bank JSON restores unreadable records without losing payloads or overwriti
         const updates = [{id: 2, bytesBase64: 'changed', meta: {ext: 'pk9', species: 25}}];
         await bank.cacheSummaries(new TextEncoder().encode(JSON.stringify(updates)));
         const afterRace = parse(await bank.readSummaries());
-        return {initial, afterRace, batch: parse(await bank.readByIds([5, 2, 42]))};
+        return {
+            initial, afterRace,
+            legacy: parse(await bank.readByIds([5, 2, 42])),
+            batch: parse(await bank.readByIds([5, 2, 42], true))
+        };
     });
     assert.ok(indexed.initial.rows.every(row => row.needsRepair && !('bytesBase64' in row)));
     assert.deepEqual(indexed.afterRace.rows, indexed.initial.rows);
+    assert.deepEqual(indexed.legacy, [restored[4], restored[1], {id: 42}]);
     assert.deepEqual(indexed.batch, [restored[4], restored[1], null]);
     assert.deepEqual(await contents(destination), restored);
 

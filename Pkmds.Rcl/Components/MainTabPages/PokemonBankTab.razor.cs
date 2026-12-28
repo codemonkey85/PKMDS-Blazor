@@ -13,6 +13,7 @@ public partial class PokemonBankTab : RefreshAwareComponent
     private IReadOnlyList<BankSummary> entries = [];
     private IReadOnlyList<long> unreadableIds = [];
     private bool readFailed;
+    private bool recheckingEmptyBank;
     private List<BankSummary> filteredEntries = [];
 
     private IBrowserFile? importFile;
@@ -153,6 +154,29 @@ public partial class PokemonBankTab : RefreshAwareComponent
         if (selectedIds.RemoveWhere(unavailable.Contains) > 0)
         {
             Snackbar.Add("Some selected entries are no longer available. Review your selection.", Severity.Warning);
+        }
+
+        // A different tab may have added rows while removing the last ID
+        // in this snapshot. Confirm before disabling the raw JSON backup.
+        if (IsBankEmpty && page.MissingIds.Count > 0)
+        {
+            if (recheckingEmptyBank)
+            {
+                // The index changed again. Leave Export All available.
+                readFailed = true;
+                return;
+            }
+
+            recheckingEmptyBank = true;
+            try
+            {
+                await ReloadAsync();
+            }
+            finally
+            {
+                recheckingEmptyBank = false;
+            }
+            return;
         }
 
         filteredEntries.RemoveAll(e => unavailable.Contains(e.Id));
