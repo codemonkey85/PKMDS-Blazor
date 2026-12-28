@@ -13,10 +13,14 @@ Treat this as a public test site. Use synthetic fixtures only.
   the commit, artifact ID, cache stamp and expected cache name. Both sites
   use the same Pages archive. The staging repository adds only the hosting
   metadata `CNAME` and `.nojekyll`. Never edit generated application files.
-- A single concurrency group serializes releases and experiments. Avoid
-  dispatching while a production release is pending. Check the Actions queue
-  after a burst of merges. A newer pending run may supersede an older one.
-  An obsolete main commit cannot pass the preparation check.
+- Releases and staging experiments share a queue with up to 100 pending
+  runs. Check for cancellations after a burst of merges. Staging, Pages
+  and Functions each compare the release with main before deployment.
+  Only a descendant differing exclusively in ignored paths can pass in
+  place of an exact match. A divergent or possibly truncated comparison
+  blocks deployment. Dispatch from current main if necessary.
+- Avoid rerunning historical production workflows. GitHub reruns the original
+  workflow revision, which can predate the Functions guard.
 - For a release, the backward-compatible Functions deployment runs in
   parallel. Both its health probe and staging must succeed before production
   deployment. Production delivery and fresh browser checks run before tagging.
@@ -80,8 +84,11 @@ before changing cleanup rules. The current sprite cache is independent.
 
 1. Inspect the Actions summary and the staging and production probe artifacts.
    Compare cache identity, shell policy, WASM hashes, response encodings, cold
-   and warm welcome times and any screenshots. The shell has bounded retries
-   during propagation. Chromium and WebKit use disposable profiles. On staging
+   and warm welcome times and any screenshots. During propagation, the probe
+   retries the shell and HTML navigation checks for a limited time. It checks
+   both `/` and `/index.html`, plus the unversioned app and Bank scripts.
+   Check `updateResult` in the upgrade report if no waiting worker appears.
+   Chromium and WebKit use disposable profiles. On staging
    they hold an unsaved Trainer edit across the push, check the normal update
    and compare synthetic Bank and backup records after an offline reload.
    A new repository containing only the hostname and optional `.nojekyll`

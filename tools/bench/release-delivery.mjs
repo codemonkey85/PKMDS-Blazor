@@ -7,16 +7,22 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const hash = bytes => 'sha256-' + createHash('sha256').update(bytes).digest('base64');
 
-export async function releaseAt(root) {
-    const script = await readFile(root + '/service-worker-assets.js', 'utf8');
+export async function releaseAt(root, read = readFile) {
+    const script = await read(root + '/service-worker-assets.js', 'utf8');
     const manifest = JSON.parse(script.slice(script.indexOf('{'), script.lastIndexOf('}') + 1));
-    const worker = await readFile(root + '/service-worker.js', 'utf8');
+    const worker = await read(root + '/service-worker.js', 'utf8');
     const version = worker.match(/const CACHE_VERSION = '([\w.-]+)'/)?.[1];
     assert.ok(version, 'Missing service worker stamp');
+    const html = hash(await read(root + '/index.html'));
+    // The worker installs /index.html, which can age independently of /.
+    // These unversioned scripts also have to match the manifest at install.
     const shell = new Map([
         ['/service-worker.js', hash(worker)],
         ['/service-worker-assets.js', hash(script)],
-        ['/', hash(await readFile(root + '/index.html'))]
+        ['/', html],
+        ['/index.html', html],
+        ['/js/app.js', hash(await read(root + '/js/app.js'))],
+        ['/js/bank.js', hash(await read(root + '/js/bank.js'))]
     ]);
     const wasm = manifest.assets.filter(x => /^_framework\/(PKHeX\.Core|MudBlazor|Pkmds\.Rcl|dotnet\.native)\.[\w-]+\.wasm$/.test(x.url));
     assert.equal(wasm.length, 4);
@@ -25,10 +31,13 @@ export async function releaseAt(root) {
 
 // Keep wire bytes separate from the decoded entity. Fetch would transparently
 // decompress, and Content-Length may be missing on a streamed response.
-export function request(origin, path, accept = 'identity') {
+export function request(origin, path, accept = 'identity', navigation = false) {
     return new Promise((resolve, reject) => {
         const req = get(origin + path, {
-            headers: {'Accept-Encoding': accept},
+            headers: {'Accept-Encoding': accept, ...(navigation && {
+                Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate'
+            })},
             signal: AbortSignal.timeout(45000)
         }, res => {
             const chunks = [];
@@ -71,16 +80,26 @@ export function checkResponse(response, expectedHash, encoding, wasm) {
     return {encoding: actual, bytes: bytes.length, cache};
 }
 
+export async function verifyShell(origin, shell, read = request) {
+    for (const [path, expected] of shell) {
+        console.log('Checking release file', origin, path);
+        const response = await read(origin, path);
+        console.log(origin, path, checkResponse(response, expected, 'identity', false));
+        if (path === '/') {
+            // Some CDN features inject scripts only on HTML navigations.
+            const html = await read(origin, path, 'identity', true);
+            console.log(origin, 'navigation', checkResponse(html, expected, 'identity', false));
+        }
+    }
+}
+
 export async function verifyDelivery(origin, release, encoding) {
     assert.ok(['gzip', 'br'].includes(encoding));
     // During propagation, retry just the small shell first. Avoid repeatedly
     // fetching the full installation while Pages is still publishing it.
     for (let attempt = 0; ; attempt++) {
         try {
-            for (const [path, expected] of release.shell) {
-                const response = await request(origin, path);
-                console.log(origin, path, checkResponse(response, expected, 'identity', false));
-            }
+            await verifyShell(origin, release.shell);
             break;
         } catch (error) {
             if (attempt >= 40) throw error;

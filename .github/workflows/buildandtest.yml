@@ -36,7 +36,7 @@ jobs:
         run: node tools/sprites/verify-published.mjs
 
       - name: Test Pages artifact discovery
-        run: node --test tools/tests/wait-for-pages-artifact.test.mjs
+        run: node --test tools/tests/wait-for-pages-artifact.test.mjs tools/tests/check-release.test.mjs
 
       # sets up .NET SDK
       - name: Setup .NET

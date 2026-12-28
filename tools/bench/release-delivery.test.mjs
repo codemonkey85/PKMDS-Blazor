@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {releaseProxy} from './release-proxy.mjs';
 import {test} from 'node:test';
 import {brotliCompressSync, gzipSync} from 'node:zlib';
-import {checkResponse} from './release-delivery.mjs';
+import {checkResponse, releaseAt, verifyShell} from './release-delivery.mjs';
 
 const bytes = Buffer.from('synthetic release probe');
 const hash = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
@@ -46,4 +46,31 @@ test('the browser proxy refuses off-site worker tunnels', async t => {
     const [response, socket] = await once(req, 'connect');
     socket.destroy();
     assert.equal(response.statusCode, 403);
+});
+
+test('checks navigation HTML even when the generic response matches the artifact', async () => {
+    const shell = new Map([['/', hash]]);
+    const generic = {status: 200, headers, bytes};
+    const read = async (_origin, _path, _encoding, navigation) => navigation
+        ? {...generic, bytes: Buffer.concat([bytes, Buffer.from('<script></script>')])}
+        : generic;
+    await assert.rejects(verifyShell('https://example.test', shell, read), assert.AssertionError);
+    await verifyShell('https://example.test', shell, async () => generic);
+});
+
+test('a fresh root does not mask a stale offline entry point or script', async () => {
+    const assets = ['PKHeX.Core', 'MudBlazor', 'Pkmds.Rcl', 'dotnet.native']
+        .map(name => ({url: '_framework/' + name + '.abc.wasm'}));
+    const files = new Map([
+        ['/service-worker.js', "const CACHE_VERSION = 'candidate'"],
+        ['/service-worker-assets.js', JSON.stringify({version: 'v1', assets})],
+        ['/index.html', 'page'], ['/js/app.js', 'app'], ['/js/bank.js', 'bank']
+    ]);
+    const {shell} = await releaseAt('', async path => files.get(path));
+    const body = path => Buffer.from(files.get(path === '/' ? '/index.html' : path));
+    await verifyShell('https://example.test', shell, async (_, path) => ({status: 200, headers, bytes: body(path)}));
+    for (const stale of ['/index.html', '/js/app.js', '/js/bank.js']) {
+        const read = async (_origin, path) => ({status: 200, headers, bytes: path === stale ? Buffer.from('old') : body(path)});
+        await assert.rejects(verifyShell('https://example.test', shell, read), assert.AssertionError);
+    }
 });
