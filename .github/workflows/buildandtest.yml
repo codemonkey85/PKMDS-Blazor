@@ -37,6 +37,10 @@ jobs:
           cd tools/bench
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium webkit
+      - name: Record browser timings independently of the cache policy failure
+        run: |
+          curl -fsSI https://staging.pkmds.app/service-worker.js | grep -iE '^(server|cache-control|cf-cache-status):'
+          node --input-type=module -e "import {releaseAt} from './tools/bench/release-delivery.mjs'; import {fresh} from './tools/bench/release-browser.mjs'; await fresh('https://staging.pkmds.app', await releaseAt('release/wwwroot'))"
       - name: Measure the existing build without redeploying
         env:
           STAGING_ENCODING: ${{ inputs.encoding }}
