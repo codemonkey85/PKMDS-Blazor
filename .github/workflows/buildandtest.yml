@@ -40,6 +40,7 @@ jobs:
       - name: Record browser timings independently of the cache policy failure
         run: |
           curl -fsSI https://staging.pkmds.app/service-worker.js | grep -iE '^(server|cache-control|cf-cache-status):'
+          curl -fsS -H 'Accept-Encoding: br, gzip' -D - https://staging.pkmds.app/_framework/PKHeX.Core.x4l9exv05d.wasm -o /dev/null | grep -iE '^(x-pkmds-delivery:|content-encoding:)'
           node --input-type=module -e "import {releaseAt} from './tools/bench/release-delivery.mjs'; import {fresh} from './tools/bench/release-browser.mjs'; await fresh('https://staging.pkmds.app', await releaseAt('release/wwwroot'))"
       - name: Measure the existing build without redeploying
         env:

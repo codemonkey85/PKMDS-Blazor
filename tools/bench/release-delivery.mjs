@@ -83,7 +83,7 @@ export async function verifyDelivery(origin, release, encoding) {
             }
             break;
         } catch (error) {
-            if (attempt >= 40 || error.message.includes('Stale shell policy')) throw error;
+            if (attempt >= 1) throw error;
             console.warn('Waiting for release', release.version, error.message);
             await delay(15000);
         }
