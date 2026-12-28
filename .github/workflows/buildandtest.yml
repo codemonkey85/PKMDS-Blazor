@@ -102,6 +102,24 @@ jobs:
       - name: Verify service worker assets
         run: node tools/verify-service-worker-assets.mjs release/wwwroot
 
+      - name: Exercise release checks against two disposable loopback versions
+        timeout-minutes: 12
+        run: |
+          node --test tools/bench/release-delivery.test.mjs
+          (cd tools/bench && npx playwright install --with-deps webkit)
+          dotnet run tools/bench/create-smoke-fixture.cs
+          node tools/stamp-service-worker.mjs release/wwwroot ci-candidate
+          node tools/verify-service-worker-assets.mjs release/wwwroot
+          node tools/bench/release-loopback.mjs
+
+      - name: Upload release diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-probes
+          path: measurements/release/
+          if-no-files-found: ignore
+
       - name: Publish isolated legalization worker prototype
         run: dotnet publish tools/legalization-worker/LegalizationWorker.csproj -c Release -o measurements/worker-prototype
 
