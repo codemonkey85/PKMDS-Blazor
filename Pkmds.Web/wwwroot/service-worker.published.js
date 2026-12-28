@@ -35,11 +35,10 @@ self.addEventListener('message', event => {
     if (event.data?.type === 'SKIP_WAITING') {
         event.waitUntil(self.skipWaiting());
     } else if (event.data?.type === 'PKMDS_DOCUMENT_LOADED' && event.source?.type === 'window') {
-        // Use the browser's client ID. A newly claimed tab can still be running
-        // an earlier release. Its subresource requests must never change its lease.
-        event.waitUntil(recordClientCacheLease(event.source.id)
-            .then(() => pruneUnusedAppCaches())
-            .catch(err => console.warn('SW: Failed to record document cache lease.', err)));
+        // The client is visible to matchAll now. The controller receiving
+        // this message may have changed since the navigation. Never use it
+        // to infer which release the tab loaded.
+        event.waitUntil(pruneUnusedAppCaches());
     }
 });
 self.addEventListener('fetch', event => {
@@ -177,11 +176,20 @@ async function pruneUnusedAppCaches() {
     }
 }
 
-async function recordClientCacheLease(clientId) {
-    const leaseCache = await caches.open(cacheLeaseName);
-    const request = getClientCacheLeaseRequest(clientId);
-    if (await leaseCache.match(request)) return;
-    await leaseCache.put(request, new Response(cacheName, {headers: {'Content-Type': 'text/plain'}}));
+async function serveCachedResponse(event, response) {
+    if (event.request.mode === 'navigate' && event.resultingClientId) {
+        // Only the worker returning this cached document knows its release.
+        // Finish the write before the page can run or another worker claim it.
+        try {
+            const leases = await caches.open(cacheLeaseName);
+            await leases.put(getClientCacheLeaseRequest(event.resultingClientId),
+                new Response(cacheName, {headers: {'Content-Type': 'text/plain'}}));
+        } catch (err) {
+            // Unknown clients prevent eviction. Still serve the offline page.
+            console.warn('SW: Failed to record document cache lease.', err);
+        }
+    }
+    return response;
 }
 
 async function getLiveClientCacheLeases() {
@@ -199,7 +207,9 @@ async function getLiveClientCacheLeases() {
     await Promise.all(leaseRequests.map(async request => {
         const clientId = getClientIdFromLeaseRequest(request);
         if (!clientId) return;
-        if (!liveClientIds.has(clientId)) {
+        // A reserved navigation can have a lease before matchAll sees it.
+        // get() waits for that client to finish creation or disappear.
+        if (!liveClientIds.has(clientId) && !await self.clients.get(clientId)) {
             stale.push(request);
             return;
         }
@@ -266,7 +276,7 @@ async function onFetch(event) {
         cachedResponse = await cache.match(request);
     }
 
-    if (cachedResponse) return cachedResponse;
+    if (cachedResponse) return serveCachedResponse(event, cachedResponse);
 
     // Network fallback — catch the rejection so respondWith doesn't surface
     // `TypeError: Load failed` on iOS Safari when the request fails mid-boot.
@@ -277,7 +287,7 @@ async function onFetch(event) {
         if (event.request.mode === 'navigate') {
             const cache = await caches.open(cacheName);
             const shellResponse = await cache.match('index.html');
-            if (shellResponse) return shellResponse;
+            if (shellResponse) return serveCachedResponse(event, shellResponse);
         }
         return new Response('', {status: 504, statusText: 'Network unavailable'});
     }

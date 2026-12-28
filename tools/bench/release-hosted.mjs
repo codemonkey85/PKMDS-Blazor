@@ -43,7 +43,8 @@ try {
         const previous = await releaseAt('staging-repo');
         report.previousCache = previous.cache;
         assert.notEqual(previous.cache, release.cache);
-        await upgrade(origin, release, deploy, previous.cache);
+        const previousWorker = await readFile('staging-repo/service-worker.js', 'utf8');
+        await upgrade(origin, release, deploy, previous.cache, !previousWorker.includes('PKMDS_DOCUMENT_LOADED'));
     } else {
         // Only a new repository with the hostname and no build may skip upgrade.
         assert.deepEqual(git('ls-tree', '--name-only', 'HEAD').split('\n')

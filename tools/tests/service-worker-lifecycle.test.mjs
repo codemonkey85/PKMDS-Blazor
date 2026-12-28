@@ -39,6 +39,7 @@ function profile() {
                     assert.equal(options.includeUncontrolled, true);
                     return Array.from(clients, id => ({id}));
                 },
+                get: async id => clients.has(id) ? {id} : undefined,
                 claim: async () => {}
             },
             importScripts() {},
@@ -54,7 +55,11 @@ function profile() {
             prune: context.pruneUnusedAppCaches,
             activate: () => context.onActivate(),
             async load(id) {
+                await context.serveCachedResponse({request: {mode: 'navigate'}, resultingClientId: id}, new Response('shell'));
                 clients.add(id);
+                await this.notify(id);
+            },
+            async notify(id) {
                 let completion;
                 listeners.message({
                     source: {type: 'window', id}, data: {type: 'PKMDS_DOCUMENT_LOADED'},
@@ -81,7 +86,7 @@ test('successive updates protect live editors and retire only unused releases an
     await third.load('new');
     // Delayed work from the replaced worker must not collect the active cache.
     await first.prune();
-    await third.load('old');
+    await third.notify('old');
     assert.equal(stores.get(first.name).get('bundled'), 'offline');
     assert.ok(stores.has(second.name) && stores.has(third.name) && stores.has(legacy));
     clients.delete('middle');

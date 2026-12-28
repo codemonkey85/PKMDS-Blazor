@@ -168,29 +168,36 @@ async function verifySeed(page, snapshot) {
     assert.ok(current.rows === snapshot.rows && current.backup === snapshot.backup, 'Synthetic Bank or backup changed');
 }
 
-async function checkUpgradeStorage(page, previous, current) {
-    const retained = await page.evaluate(async () => {
+async function waitForStorage(page, previous, current, {waiting = false, legacyWorker = false} = {}) {
+    // The old lease may still exist when the reload finishes rendering.
+    // Give the worker time to complete its asynchronous maintenance.
+    await page.waitForFunction(async ({previous, current, waiting, legacyWorker}) => {
         const names = await caches.keys();
+        const apps = names.filter(name => name.startsWith('offline-cache-'));
+        if (!apps.includes(current) || apps.length !== (previous ? 2 : 1)) return false;
+        if (previous && !apps.includes(previous)) return false;
+        if (names.includes('pokeapi-sprites-v1') !== !!previous) return false;
+
         const leases = await caches.open('pkmds-client-cache-leases-v1');
         const versions = [];
         for (const key of await leases.keys()) {
             const response = await leases.match(key);
-            if (response) versions.push(await response.text());
+            if (!response) return false;
+            versions.push(await response.text());
         }
-        return {
-            apps: names.filter(name => name.startsWith('offline-cache-')).sort(),
-            legacy: names.includes('pokeapi-sprites-v1'),
-            versions
-        };
-    });
-    assert.deepEqual(retained.apps, previous ? [previous, current].sort() : [current]);
-    assert.equal(retained.legacy, !!previous, 'Unexpected legacy sprite cache lifetime');
-    if (!previous) assert.deepEqual(retained.versions, [current], 'Expected one live document lease');
+        if (versions.filter(v => v === current).length !== (waiting ? 0 : 1)) return false;
+        if (!previous) return versions.length === 1;
+        if (versions.some(v => v !== previous && v !== current)) return false;
+        // The pre-#1490 worker sometimes removed a tab's lease before
+        // navigation committed. Still require both caches during migration.
+        const old = versions.filter(v => v === previous).length;
+        return legacyWorker ? old <= 2 : old === (waiting ? 2 : 1);
+    }, {previous, current, waiting, legacyWorker}, {timeout: 15000, polling: 100});
 }
 
 // Hold both live pages open across the deployment. A waiting worker must
 // leave unsaved editor input alone until the user explicitly reloads.
-export async function upgrade(origin, release, deploy, previousCache) {
+export async function upgrade(origin, release, deploy, previousCache, legacyWorker = false) {
     assert.ok(origin === 'https://staging.pkmds.app' || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     const fixture = JSON.parse(await readFile('measurements/smoke-fixture.json', 'utf8'));
     await session(chromium, origin, 'upgrade', async (chromePage, chromeReport) => {
@@ -219,8 +226,8 @@ export async function upgrade(origin, release, deploy, previousCache) {
             for (const {page, report, snapshot, other} of sessions) {
                 await page.evaluate(() => window.checkForUpdates());
                 await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+                await waitForStorage(page, previousCache, release.cache, {waiting: true, legacyWorker});
                 await measureStorage(page, report, 'update waiting');
-                await checkUpgradeStorage(page, previousCache, release.cache);
                 const value = await page.locator('.trainer-tab-content').getByLabel('Money', {exact: true}).inputValue();
                 assert.equal(value.replace(/\D/g, ''), '1234');
                 await verifySeed(page, snapshot);
@@ -229,14 +236,18 @@ export async function upgrade(origin, release, deploy, previousCache) {
                 await controlled(page, release.cache, true);
                 // The newly active worker now receives the older tab's requests.
                 // This fetch must not silently migrate that tab's lease.
-                await other.evaluate(() => fetch('/index.html').then(response => response.text()).then(() => {}));
+                await other.evaluate(async () => {
+                    const response = await fetch('/index.html');
+                    if (!response.ok) throw new Error('Old tab request failed');
+                    await response.text();
+                });
+                await waitForStorage(page, previousCache, release.cache, {legacyWorker});
                 await measureStorage(page, report, 'explicit reload with old tab open');
-                await checkUpgradeStorage(page, previousCache, release.cache);
                 await other.close();
                 await offline(page, release.cache);
                 await verifySeed(page, snapshot);
+                await waitForStorage(page, null, release.cache);
                 await measureStorage(page, report, 'offline after old tab closed');
-                await checkUpgradeStorage(page, null, release.cache);
             }
         });
     });
