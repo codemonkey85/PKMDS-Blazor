@@ -113,6 +113,48 @@ public class LegalizationOutcomeTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ShowdownPreviewRetainsTimeoutFallbackUnlessCancelled(bool cancel)
+    {
+        var (save, state, refresh, app) = BunitTestHelpers.LoadSave("moon.sav");
+        var original = save.Data.ToArray();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new FixedLegalizationService(
+            new LegalizationTimeout(save.GetPartySlotAtIndex(0), "Timed out after 15s."), resume.Task);
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        ctx.Services.AddSingleton<ILegalizationService>(service);
+        ctx.Services.AddSingleton(new HttpClient());
+        ctx.Render<MudPopoverProvider>();
+        var provider = ctx.Render<MudDialogProvider>();
+        await provider.InvokeAsync(() => ctx.Services.GetRequiredService<IDialogService>()
+            .ShowAsync<ShowdownImportDialog>("Import"));
+        var dialog = provider.WaitForComponent<ShowdownImportDialog>();
+        await dialog.Find("textarea").ChangeAsync(new ChangeEventArgs { Value = "Pikachu" });
+        var parsing = dialog.FindAll("button").Single(b => b.TextContent.Trim() == "Parse")
+            .ClickAsync(new MouseEventArgs());
+        try
+        {
+            var token = await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+            var stop = dialog.Find("button[title='Cancel legalization']");
+            if (cancel)
+            {
+                await stop.ClickAsync(new MouseEventArgs());
+                token.IsCancellationRequested.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+        await parsing;
+        dialog.Markup.Contains("Timed out after 15s.", StringComparison.Ordinal).Should().Be(!cancel);
+        dialog.FindAll("button").Single(b => b.TextContent.Trim() == "Import").HasAttribute("disabled").Should().Be(cancel);
+        save.Data.ToArray().Should().Equal(original);
+        app.Legalization.Current.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("cancel")]
     [InlineData("save")]
     [InlineData("edit")]
@@ -224,8 +266,13 @@ public class LegalizationOutcomeTests
             return outcome;
         }
 
-        public Task<LegalizationOutcome> GenerateFromSetAsync(ShowdownSet set, SaveFile sav,
-            IProgress<string>? progress = null, CancellationToken ct = default) => Task.FromResult(outcome);
+        public async Task<LegalizationOutcome> GenerateFromSetAsync(ShowdownSet set, SaveFile sav,
+            IProgress<string>? progress = null, CancellationToken ct = default)
+        {
+            Started.TrySetResult(ct);
+            if (resume is not null) await resume;
+            return outcome;
+        }
 
         public LegalizationOutcome GenerateFromSetSync(ShowdownSet set, SaveFile sav) => outcome;
     }
