@@ -152,6 +152,27 @@ public class BankServiceTests
     }
 
     [Fact]
+    public async Task BankReads_SeparateConcurrentRemovalsFromUnreadableRecords()
+    {
+        await using var context = new BunitContext();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        module.Setup<byte[]>("readSummaries").SetResult("""
+            {"readMs":1,"rows":[{"id":5,"needsRepair":true},{"id":6,"needsRepair":true}]}
+            """u8.ToArray());
+        module.Setup<byte[]>("readByIds", _ => true).SetResult("""[null,{"id":6,"meta":{"ext":42}}]"""u8.ToArray());
+        await using var service = new BankService(context.Services.GetRequiredService<IJSRuntime>());
+
+        var index = await service.GetIndexAsync();
+        var page = await service.GetByIdsAsync([5, 6]);
+
+        index.Entries.Should().BeEmpty();
+        index.UnreadableIds.Should().Equal(6);
+        page.MissingIds.Should().Equal(5);
+        page.UnreadableIds.Should().Equal(6);
+        page.TotalCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Index_RepairsOnlyStaleRowsAndKeepsMatchingOrderAndRawBackup()
     {
         await using var context = new BunitContext();
@@ -256,9 +277,11 @@ public class BankServiceTests
     }
 
     [Theory]
-    [InlineData(21, 1, 20)]
-    [InlineData(22, 2, 1)]
-    public async Task BankTab_UnavailableRowRefillsCurrentPageOrClampsLastPage(int count, int expectedPage, int expectedCards)
+    [InlineData(21, 1, 20, false)]
+    [InlineData(22, 2, 1, false)]
+    [InlineData(21, 1, 20, true)]
+    [InlineData(22, 2, 1, true)]
+    public async Task BankTab_UnavailableRowRefillsCurrentPageOrClampsLastPage(int count, int expectedPage, int expectedCards, bool deleted)
     {
         var state = new TestAppState();
         var refresh = new TestRefreshService();
@@ -282,6 +305,11 @@ public class BankServiceTests
             module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!)[0] == id)
                 .SetResult(JsonSerializer.SerializeToUtf8Bytes(records, BankService.BankJsonContext.Default.RawEntryArray));
         StubPage(1, rows[..20]);
+        if (deleted)
+        {
+            rows[20] = null!;
+        }
+
         StubPage(21, rows[20..]);
         StubPage(22, rows[21..]);
 
@@ -289,7 +317,15 @@ public class BankServiceTests
         var pages = cut.FindComponent<MudPagination>();
         await cut.InvokeAsync(() => pages.Instance.SelectedChanged.InvokeAsync(2));
 
-        cut.Find("details").TextContent.Should().Contain("21");
+        if (deleted)
+        {
+            cut.FindAll("details").Should().BeEmpty();
+        }
+        else
+        {
+            cut.Find("details").TextContent.Should().Contain("21");
+        }
+
         cut.FindAll(".bank-card").Count.Should().Be(expectedCards);
         cut.FindComponent<MudPagination>().Instance.GetState(x => x.Selected).Should().Be(expectedPage);
     }

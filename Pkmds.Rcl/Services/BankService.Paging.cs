@@ -36,6 +36,12 @@ public partial class BankService
             for (var i = 0; i < batch.Length; i++)
             {
                 var row = records[i];
+                // Another tab can remove a record between the summary and batch reads.
+                if (row is null)
+                {
+                    continue;
+                }
+
                 if (ReadPokemon(row) is not { } pokemon)
                 {
                     unreadable.Add(row.Id);
@@ -69,7 +75,7 @@ public partial class BankService
             }
         }
 
-        return new(unreadable.Count == 0 ? rows : rows.Where(x => !x.NeedsRepair).ToArray(), unreadable)
+        return new(rebuild.Length == 0 ? rows : rows.Where(x => !x.NeedsRepair).ToArray(), unreadable)
         {
             Rebuilt = rebuild.Length,
             SummaryBytes = bytes.Length,
@@ -88,6 +94,7 @@ public partial class BankService
         await GetModuleAsync();
         var entries = new List<BankEntry>(ids.Length);
         var unreadable = new List<long>();
+        var missing = new List<long>();
         var transferred = 0;
         try
         {
@@ -95,25 +102,30 @@ public partial class BankService
             {
                 var bytes = await ReadBatchAsync(batch);
                 transferred += bytes.Length;
-                var result = DecodeEntries(DecodeBatch(bytes, batch));
+                var result = DecodeEntries(DecodeBatch(bytes, batch), batch);
+                missing.AddRange(result.MissingIds);
                 entries.AddRange(result.Entries);
                 unreadable.AddRange(result.UnreadableIds);
             }
         }
         catch (JSException ex) when (ex.Message.Contains("is not a function", StringComparison.OrdinalIgnoreCase))
         {
-            var all = (await GetAllAsync()).Entries.ToDictionary(e => e.Id);
-            return new(ids.Where(all.ContainsKey).Select(id => all[id]).ToArray(),
-                ids.Where(id => !all.ContainsKey(id)).ToArray());
+            var backup = await GetAllAsync();
+            var all = backup.Entries.ToDictionary(e => e.Id);
+            var damaged = backup.UnreadableIds.ToHashSet();
+            return new(ids.Where(all.ContainsKey).Select(id => all[id]).ToArray(), ids.Where(damaged.Contains).ToArray())
+            {
+                MissingIds = ids.Where(id => !all.ContainsKey(id) && !damaged.Contains(id)).ToArray()
+            };
         }
 
-        return new(entries, unreadable) { PayloadBytes = transferred };
+        return new(entries, unreadable) { PayloadBytes = transferred, MissingIds = missing };
     }
 
-    private static RawEntry[] DecodeBatch(byte[] bytes, long[] ids)
+    private static RawEntry?[] DecodeBatch(byte[] bytes, long[] ids)
     {
         var rows = DeserializeEntries(bytes);
-        if (rows.Length != ids.Length || rows.Where((row, i) => row is null || row.Id != ids[i]).Any())
+        if (rows.Length != ids.Length || rows.Where((row, i) => row is not null && row.Id != ids[i]).Any())
         {
             throw new JsonException("Unexpected Bank record count or order.");
         }
