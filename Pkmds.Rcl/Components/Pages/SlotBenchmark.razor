@@ -27,6 +27,7 @@ else if (fixture is not null)
     [SupplyParameterFromQuery]
     public bool Uncached { get; set; }
 
+    private SlotLegalityCache Cache => ((ISlotLegalityHost)AppState).SlotLegality!;
     private SaveFile? fixture;
     private bool opened;
     private int renders;
@@ -74,7 +75,7 @@ else if (fixture is not null)
             RefreshService.OnPartyStateChanged += PartyChanged;
             ParseSettings.InitFromSaveFileData(fixture);
             AppState.SaveFile = fixture;
-            AppState.SlotLegality!.Enabled = !Uncached;
+            Cache.Enabled = !Uncached;
             Sample();
         }
         catch (Exception ex)
@@ -86,13 +87,13 @@ else if (fixture is not null)
 
     private void Sample()
     {
-        var cache = AppState.SlotLegality!;
+        var cache = Cache;
         sample = $"{cache.Analyses},{cache.Count},{cache.SnapshotBytes},{GC.GetTotalAllocatedBytes(true)},{AppState.BoxEdit!.CurrentBox},{AppState.SelectedBoxSlotNumber},{renders},{broad},{boxes},{parties}";
     }
 
     private void MeasureMemory()
     {
-        var cache = AppState.SlotLegality!;
+        var cache = Cache;
         var pokemon = fixture!.GetBoxSlotAtIndex(0, 0);
         _ = cache.MeasureCopyBytes();
         var before = GC.GetTotalAllocatedBytes(true);

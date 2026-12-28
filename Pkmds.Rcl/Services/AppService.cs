@@ -1442,7 +1442,7 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         GameInfo.FilteredSources.ConsoleRegions;
 
     public LegalityStatus GetSlotLegality(PKM pokemon, int? box, int slot, bool isParty = false) =>
-        AppState.SlotLegality?.Get(this, pokemon, box, slot, isParty)
+        (AppState as ISlotLegalityHost)?.SlotLegality?.Get(this, pokemon, box, slot, isParty)
         ?? LegalityUi.GetStatus(GetLegalityAnalysis(pokemon, isParty));
 
     public LegalityAnalysis GetLegalityAnalysis(PKM pkm, bool isParty = false)

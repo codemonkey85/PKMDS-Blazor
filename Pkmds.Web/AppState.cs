@@ -5,7 +5,7 @@
 /// This record holds the global state for the PKMDS application including the current save file,
 /// selected slots, clipboard data, and UI preferences.
 /// </summary>
-public record AppState : IAppState
+public record AppState : IAppState, ISlotLegalityHost
 {
     /// <inheritdoc />
     public PKM? CopiedPokemon { get; set; }

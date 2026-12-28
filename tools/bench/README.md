@@ -221,17 +221,25 @@ Use `--suite slots` for matched Chromium runs with display reuse disabled
 and enabled. A fresh page with the isolation guard loads two populated boxes
 in a synthetic Scarlet save. The production storage component handles clicks
 and box navigation. The harness also applies a sprite change and an in-place
-slot edit through the same refresh service. Each measurement runs from a
+slot edit, a box swap and a party reorder through the same refresh service. Each measurement runs from a
 programmatic click through two animation frames. The viewports simulate
 desktop and mobile layout. They do not simulate mobile processors.
 
 The benchmark records actual fresh display analyses, managed allocations,
-and snapshot sizes. It measures the allocation for an equivalent copy of
+snapshot sizes, slot renders and refresh events. It measures the allocation for an equivalent copy of
 the current cache with the same capacity to estimate retained bookkeeping
 and array overhead. It shares the trainer string and save reference and
 excludes unused growth buffers. A separate measurement records allocations
 during 100 repeated hits on an already materialized Pokémon. Only the slot
 display and box button use this cache. Full reports and edits bypass it.
+
+In [the initial two-box run](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52208396412)
+before adding party slots, selection, sprite changes and revisiting the first
+box each went from 90 analyses to zero. A one-slot edit went from 90 to one.
+At 1280 pixels, selection took 100 ms without reuse and about 53 ms with
+reuse. These are single samples and frame scheduling adds noise. The 60
+snapshots held 20,640 bytes. A cache copy allocated 24,888 bytes including
+bookkeeping. A hundred hits allocated 44,800 transient bytes.
 
 ## Description and browser-memory profiling
 

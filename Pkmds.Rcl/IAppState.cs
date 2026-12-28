@@ -23,9 +23,6 @@ public interface IAppState
     /// </summary>
     SaveFile? SaveFile { get; set; }
 
-    /// <summary>Display cache for the current save, if supported by this host.</summary>
-    SlotLegalityCache? SlotLegality => null;
-
     /// <summary>
     /// Gets or sets the original file name of the loaded save file as provided by the user.
     /// This is null when no save file is loaded.

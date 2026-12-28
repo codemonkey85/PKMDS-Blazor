@@ -17,10 +17,10 @@ internal static class BunitTestHelpers
     /// Loads a save file and constructs the matching service instances.
     /// </summary>
     internal static (SaveFile SaveFile, TestAppState AppState, TestRefreshService RefreshService, AppService AppService)
-        LoadSave(string saveFileName)
+        LoadSave(string saveFileName, string? logicalName = null)
     {
         var data = File.ReadAllBytes(Path.Combine(TestFilesPath, saveFileName));
-        SaveUtil.TryGetSaveFile(data, out var saveFile, saveFileName)
+        SaveUtil.TryGetSaveFile(data, out var saveFile, logicalName ?? saveFileName)
             .Should().BeTrue($"'{saveFileName}' must load successfully");
         ParseSettings.InitFromSaveFileData(saveFile!);
         var appState = new TestAppState { SaveFile = saveFile };
@@ -62,7 +62,7 @@ internal static class BunitTestHelpers
 
 // ── Stub implementations ──────────────────────────────────────────────────────
 
-internal class TestAppState : IAppState
+internal class TestAppState : IAppState, ISlotLegalityHost
 {
     public string CurrentLanguage { get; set; } = "en";
     public int CurrentLanguageId => 2;

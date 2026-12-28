@@ -1,7 +1,14 @@
 namespace Pkmds.Rcl.Services;
 
+// The standalone legalization worker also compiles IAppState. Only UI hosts
+// need to own display results.
+public interface ISlotLegalityHost
+{
+    SlotLegalityCache? SlotLegality { get; }
+}
+
 /// <summary>Owned by the active save. Only display status and source bytes survive an analysis.</summary>
-public sealed class SlotLegalityCache(SaveFile save)
+public sealed class SlotLegalityCache(SaveFile save, TimeProvider? clock = null)
 {
     private const int PartySlots = 6;
     private readonly Dictionary<int, Entry> slots = [];
@@ -31,6 +38,13 @@ public sealed class SlotLegalityCache(SaveFile save)
 
     internal LegalityStatus Get(IAppService service, PKM pokemon, int? box, int slot, bool party)
     {
+        // Let's Go has a single flat grid spanning PKHeX's logical boxes.
+        if (!party && box is null && save is SAV7b && slot >= 0)
+        {
+            box = slot / save.BoxSlotCount;
+            slot %= save.BoxSlotCount;
+        }
+
         // Unknown formats can have extra state outside Data. Use the normal path
         // until the complete representation is known (including side games).
         if (!Enabled || pokemon.GetType() != save.PKMType || pokemon.Species == 0 ||
@@ -41,7 +55,7 @@ public sealed class SlotLegalityCache(SaveFile save)
             return Analyze(service, pokemon, party);
         }
 
-        var current = Context.Capture(save);
+        var current = Context.Capture(save, clock ?? TimeProvider.System);
         if (context != current)
         {
             slots.Clear();
@@ -86,21 +100,23 @@ public sealed class SlotLegalityCache(SaveFile save)
     // Keep this projection in step with PKHeX.Core's LegalitySettings.
     private readonly record struct Context(
         string Trainer, uint Id, GameVersion Version, byte Gender, int Language,
-        (byte, byte, byte) Region, EntityImportFlags ImportFlags, DateOnly Date,
+        (byte, byte, byte) Region, EntityImportFlags ImportFlags, DateOnly Date, DateOnly GoDate,
         (bool, bool, bool) Era, (bool, bool) WordFilter, (PKHexSeverity, PKHexSeverity) Home,
         (PKHexSeverity, bool, bool, bool, bool, bool, bool, bool, bool, bool) Handler,
         (PKHexSeverity, PKHexSeverity, bool, bool) Frame,
         (bool, PKHexSeverity, PKHexSeverity) Game, PKHexSeverity Nickname,
         (Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules) Names)
     {
-        public static Context Capture(SaveFile save)
+        public static Context Capture(SaveFile save, TimeProvider time)
         {
+            // IPogoDateRange clamps open-ended encounters to the UTC+12 date.
+            var utc = time.GetUtcNow().UtcDateTime;
             var s = ParseSettings.Settings;
             var r = s.Handler.Restrictions;
             var n = s.Nickname;
             return new(save.OT, save.ID32, save.Version, save.Gender, save.Language,
                 save is IRegionOrigin region ? (region.Country, region.Region, region.ConsoleRegion) : default,
-                SaveFile.DefaultImportFlags, DateOnly.FromDateTime(DateTime.Now),
+                SaveFile.DefaultImportFlags, DateOnly.FromDateTime(utc.ToLocalTime()), DateOnly.FromDateTime(utc.AddHours(12)),
                 (ParseSettings.AllowGBEraEvents, ParseSettings.IsExclusivelyNintendoSwitchGBA(), ParseSettings.AllowGen1Tradeback),
                 (s.WordFilter.CheckWordFilter, s.WordFilter.DisableWordFilterPastGen),
                 (s.HOMETransfer.HOMETransferTrackerNotPresent, s.HOMETransfer.ZeroHeightWeight),

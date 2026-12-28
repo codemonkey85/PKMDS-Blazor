@@ -13,7 +13,13 @@ public class SlotLegalityCacheTests
     [InlineData("Test-Save-Scarlet.sav")]
     public void DisplayMatchesFreshAnalysisWithoutChangingSource(string name)
     {
-        var (save, state, _, app) = BunitTestHelpers.LoadSave(name);
+        var vc = name.EndsWith("_vconsole.dat", StringComparison.Ordinal);
+        var (save, state, _, app) = BunitTestHelpers.LoadSave(name, vc ? "sav.dat" : null);
+        if (save is SAV1 or SAV2)
+        {
+            (save is SAV1 { IsVirtualConsole: true } or SAV2 { IsVirtualConsole: true }).Should().Be(vc);
+            ParseSettings.AllowGBEraEvents.Should().Be(!vc);
+        }
         var pokemon = save.PartyCount > 0 ? save.GetPartySlotAtIndex(0) : save.BlankPKM;
         if (pokemon.Species == 0)
         {
@@ -43,6 +49,37 @@ public class SlotLegalityCacheTests
         app.GetSlotLegality(pokemon, null, 0, true).Should().Be(LegalityUi.GetStatus(app.GetLegalityAnalysis(pokemon, true)));
         cache.Analyses.Should().Be(3);
         cache.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public void LetsGoFlatIndexMatchesSecondBoxSlot()
+    {
+        var (save, state, _, app) = BunitTestHelpers.LoadSave("Lets-Go-Pikachu-All-Pokemon.bin");
+        var pokemon = save.GetPartySlotAtIndex(0);
+        var expected = LegalityUi.GetStatus(app.GetLegalityAnalysis(pokemon));
+        app.GetSlotLegality(pokemon, null, 25).Should().Be(expected);
+        app.GetSlotLegality(pokemon.Clone(), null, 25).Should().Be(expected);
+        app.GetSlotLegality(pokemon.Clone(), 1, 0).Should().Be(expected);
+        state.SlotLegality!.Analyses.Should().Be(1);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 11, 59, 59, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void GoEncounterDayAdvancesAtUtcNoon()
+    {
+        var (save, _, _, app) = BunitTestHelpers.LoadSave("moon.sav");
+        var pokemon = save.GetPartySlotAtIndex(0);
+        var clock = new Clock();
+        var cache = new SlotLegalityCache(save, clock);
+        cache.Get(app, pokemon, 0, 0, false);
+        clock.Now = clock.Now.AddSeconds(1);
+        cache.Get(app, pokemon, 0, 0, false);
+        cache.Analyses.Should().Be(2);
     }
 
     [Fact]
