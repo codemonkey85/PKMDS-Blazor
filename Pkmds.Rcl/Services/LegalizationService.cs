@@ -186,15 +186,10 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
 
             progress?.Report($"Trying encounter {attemptCount}: {enc.GetType().Name}...");
 
-            // Yield to the browser event loop every encounter attempt (each is expensive).
-            // In Blazor WASM, Task.Yield() re-queues on the same JS macrotask without giving
-            // the browser a chance to render or process input — use Task.Delay(1) instead,
-            // which schedules via setTimeout and actually releases the main thread.
-            if (async)
-            {
-                await budget.YieldAsync();
-            }
-
+            // Preserve cancellation from a synchronous progress callback. Group
+            // short attempts into one time slice rather than paying a browser
+            // timer delay for every encounter in a long list.
+            ct.ThrowIfCancellationRequested();
             try
             {
                 await budget.CheckpointAsync();
@@ -310,7 +305,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         }
 
         var haxResult = await TryHaXRetry(
-            set, sav, destType, criteria, encounters, timer, timeoutSeconds, async, ct);
+            set, sav, destType, criteria, encounters, timer, timeoutSeconds, budget, ct);
         if (ct.IsCancellationRequested || budget.Expired) return Stopped();
         if (haxResult is not null)
         {
@@ -334,7 +329,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
     /// <see cref="EntityConverter.AllowIncompatibleConversion" /> is set to
     /// <see cref="EntityCompatibilitySetting.AllowIncompatibleAll" /> for the duration of
     /// the retry. Returns the first PKM the pipeline produces, marked
-    /// <see cref="LegalizationHaX" />. Yields cooperatively per encounter in
+    /// <see cref="LegalizationHaX" />. Yields cooperatively during the search in
     /// async mode so the WASM main thread stays responsive. Returns a Timeout / Failed-Cancelled
     /// outcome on timer elapse / cancellation, or <c>null</c> when the encounter pool is
     /// exhausted without a survivor (caller falls through to BuildSetFallback).
@@ -347,7 +342,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         IEnumerable<IEncounterable> encounters,
         Stopwatch timer,
         int timeoutSeconds,
-        bool async,
+        AttemptBudget budget,
         CancellationToken ct)
     {
         var blank = sav.BlankPKM;
@@ -367,12 +362,9 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
                     $"Timed out after {timeoutSeconds}s during HaX retry.");
             }
 
-            // Yield to the browser event loop per encounter (each is expensive). Match
-            // the main loop's pattern — Task.Delay(1), not Task.Yield, so the JS
-            // setTimeout actually releases the main thread.
-            if (async)
+            if (budget.ShouldYield)
             {
-                await Task.Delay(1, ct);
+                await budget.YieldAsync();
             }
 
             try
