@@ -46,6 +46,14 @@ if (pkmdsIsEmbedded()) {
     console.info('Service worker registration skipped: embedded host mode.');
     window._swRegistrationPromise = Promise.resolve(null);
 } else if ('serviceWorker' in navigator) {
+    // Identify the controller that served this document once, before checking
+    // for updates. A controllerchange can leave an older editor running here.
+    // An uncontrolled first visit will be identified on its next navigation.
+    try {
+        navigator.serviceWorker.controller?.postMessage({type: 'PKMDS_DOCUMENT_LOADED'});
+    } catch (error) {
+        console.warn('Could not record the offline app version.', error);
+    }
     window._swRegistrationPromise = navigator.serviceWorker.register('service-worker.js', {updateViaCache: 'none'}).then(registration => {
         console.info('Service worker registered, scope:', registration.scope);
         if (registration.waiting && navigator.serviceWorker.controller) {

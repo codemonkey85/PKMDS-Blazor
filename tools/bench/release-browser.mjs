@@ -59,10 +59,11 @@ async function probe(browser, engine, origin, label, run) {
             report.install = await navigation(page);
             report.installResponses = report.events.length;
         }
-        if (!await page.evaluate(() => !!navigator.serviceWorker.controller)) {
-            await page.reload({waitUntil: 'domcontentloaded'});
-            await page.locator(welcome).waitFor();
-        }
+        // A fresh profile's first document came from the network, even if
+        // clients.claim() has since given it a controller. Navigate under
+        // the active worker before relying on a version-specific lease.
+        await page.reload({waitUntil: 'domcontentloaded'});
+        await page.locator(welcome).waitFor();
         await run(page, report);
         assert.deepEqual(errors, []);
         console.log(name, report.version, report.welcomeMs, 'ms to welcome');
@@ -167,6 +168,26 @@ async function verifySeed(page, snapshot) {
     assert.ok(current.rows === snapshot.rows && current.backup === snapshot.backup, 'Synthetic Bank or backup changed');
 }
 
+async function checkUpgradeStorage(page, previous, current) {
+    const retained = await page.evaluate(async () => {
+        const names = await caches.keys();
+        const leases = await caches.open('pkmds-client-cache-leases-v1');
+        const versions = [];
+        for (const key of await leases.keys()) {
+            const response = await leases.match(key);
+            if (response) versions.push(await response.text());
+        }
+        return {
+            apps: names.filter(name => name.startsWith('offline-cache-')).sort(),
+            legacy: names.includes('pokeapi-sprites-v1'),
+            versions
+        };
+    });
+    assert.deepEqual(retained.apps, previous ? [previous, current].sort() : [current]);
+    assert.equal(retained.legacy, !!previous, 'Unexpected legacy sprite cache lifetime');
+    if (!previous) assert.deepEqual(retained.versions, [current], 'Expected one live document lease');
+}
+
 // Hold both live pages open across the deployment. A waiting worker must
 // leave unsaved editor input alone until the user explicitly reloads.
 export async function upgrade(origin, release, deploy, previousCache) {
@@ -199,17 +220,23 @@ export async function upgrade(origin, release, deploy, previousCache) {
                 await page.evaluate(() => window.checkForUpdates());
                 await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
                 await measureStorage(page, report, 'update waiting');
+                await checkUpgradeStorage(page, previousCache, release.cache);
                 const value = await page.locator('.trainer-tab-content').getByLabel('Money', {exact: true}).inputValue();
                 assert.equal(value.replace(/\D/g, ''), '1234');
                 await verifySeed(page, snapshot);
                 await page.getByRole('button', {name: 'Reload', exact: true}).first().click();
                 await page.locator(welcome).waitFor();
                 await controlled(page, release.cache, true);
+                // The newly active worker now receives the older tab's requests.
+                // This fetch must not silently migrate that tab's lease.
+                await other.evaluate(() => fetch('/index.html').then(response => response.text()).then(() => {}));
                 await measureStorage(page, report, 'explicit reload with old tab open');
+                await checkUpgradeStorage(page, previousCache, release.cache);
                 await other.close();
                 await offline(page, release.cache);
                 await verifySeed(page, snapshot);
                 await measureStorage(page, report, 'offline after old tab closed');
+                await checkUpgradeStorage(page, null, release.cache);
             }
         });
     });

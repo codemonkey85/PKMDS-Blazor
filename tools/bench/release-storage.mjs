@@ -6,13 +6,19 @@ import {appendFile} from 'node:fs/promises';
 export async function measureStorage(page, report, phase) {
     const snapshot = await page.evaluate(async () => {
         const stores = [];
-        for (const name of await caches.keys()) {
-            const store = {name, entries: null, readableBytes: 0, unknownEntries: null};
+        // Grab all handles up front. Opening a stale name after reading a
+        // large assembly could otherwise recreate a cache just evicted.
+        const names = await caches.keys();
+        const handles = await Promise.allSettled(names.map(name => caches.open(name)));
+        for (const [index, name] of names.entries()) {
+            const store = {name, entries: null, readableBytes: null, unknownEntries: null};
             stores.push(store);
             try {
-                const cache = await caches.open(name);
+                if (handles[index].status !== 'fulfilled') continue;
+                const cache = handles[index].value;
                 const keys = await cache.keys();
                 store.entries = keys.length;
+                store.readableBytes = 0;
                 store.unknownEntries = 0;
                 for (const key of keys) {
                     try {
@@ -42,7 +48,7 @@ export async function measureStorage(page, report, phase) {
     (report.storage ??= []).push({phase, ...snapshot});
 
     const rows = snapshot.stores.map(store =>
-        [store.name, store.entries, store.readableBytes, store.unknownEntries]
+        [store.name.replace(/[^a-zA-Z0-9.+/_=-]/g, '?'), store.entries, store.readableBytes, store.unknownEntries]
             .map(value => value ?? 'unknown').join(' | '));
     console.log(report.name, phase, rows);
     if (process.env.GITHUB_STEP_SUMMARY) {

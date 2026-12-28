@@ -32,26 +32,17 @@ self.addEventListener('activate', event => {
     })());
 });
 self.addEventListener('message', event => {
-    if (event.data && event.data.type === 'SKIP_WAITING') {
+    if (event.data?.type === 'SKIP_WAITING') {
         event.waitUntil(self.skipWaiting());
+    } else if (event.data?.type === 'PKMDS_DOCUMENT_LOADED' && event.source?.type === 'window') {
+        // Use the browser's client ID. A newly claimed tab can still be running
+        // an earlier release. Its subresource requests must never change its lease.
+        event.waitUntil(recordClientCacheLease(event.source.id)
+            .then(() => pruneUnusedAppCaches())
+            .catch(err => console.warn('SW: Failed to record document cache lease.', err)));
     }
 });
 self.addEventListener('fetch', event => {
-    const clientId = event.resultingClientId || event.clientId;
-    const isNavigation = event.request.mode === 'navigate';
-    if (clientId && (!trackedClientIds.has(clientId) || isNavigation)) {
-        trackedClientIds.add(clientId);
-        event.waitUntil(recordClientCacheLease(clientId)
-            .then(async () => {
-                if (isNavigation) {
-                    await pruneUnusedAppCaches();
-                }
-            })
-            .catch(err => {
-                trackedClientIds.delete(clientId);
-                console.warn('SW: Failed to record client cache lease or prune unused caches.', err);
-            }));
-    }
     event.respondWith(onFetch(event));
 });
 
@@ -68,7 +59,7 @@ let spriteCacheIndex = null;
 const pendingSpriteRequests = new Map();
 const CACHE_VERSION = '%%CACHE_VERSION%%'
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}${CACHE_VERSION}`;
-const trackedClientIds = new Set();
+const obsoleteSpriteCache = 'pokeapi-sprites-v1';
 
 const offlineAssetsInclude = [/\.dll$/, /\.pdb$/, /\.wasm/, /\.html/, /\.js$/, /\.json$/, /\.css$/, /\.woff$/, /\.woff2$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.svg$/, /\.webp$/, /\.blat$/, /\.dat$/];
 // appsettings*.json is intentionally NOT excluded: our appsettings.json is
@@ -152,45 +143,64 @@ async function onActivate(event) {
     return true;
 }
 
-async function pruneUnusedAppCaches() {
-    // A tab can remain controlled by any older worker across multiple deployments. Each worker
-    // records which version cache its clients use, so retain every cache leased by a live tab
-    // instead of guessing that only the immediately previous cache can still be needed.
-    const cacheKeys = await caches.keys();
-    const {leasedCacheNames, hasUnleasedClients} = await getLiveClientCacheLeases();
-    if (hasUnleasedClients) {
-        // Older deployed workers do not know how to create leases, and a first-load page may be
-        // uncontrolled. Preserve all app caches until a later activation can identify every
-        // live client's cache rather than risking an in-use version during migration.
-        console.info('SW: Live client without a cache lease; preserving prior app caches.');
-        return;
-    }
+function canPruneCaches() {
+    // An installing or waiting build has no window leases yet. An old
+    // worker finishing a navigation must also yield to its replacement.
+    const {active, installing, waiting} = self.registration;
+    return active && !installing && !waiting &&
+        (!self.serviceWorker || self.serviceWorker === active);
+}
 
-    await Promise.all(cacheKeys
-        .filter(key => key.startsWith(cacheNamePrefix)
-            && !leasedCacheNames.has(key))
-        .map(key => caches.delete(key)));
+async function pruneUnusedAppCaches() {
+    try {
+        if (!canPruneCaches()) return;
+        // Take the deletion candidates first. Never sweep a new install that
+        // appeared while we were reading leases.
+        const cacheKeys = await caches.keys();
+        const {leasedCacheNames, hasUnleasedClients, stale, leaseCache} = await getLiveClientCacheLeases();
+        if (!canPruneCaches()) return;
+        await Promise.all(stale.map(request => leaseCache.delete(request)));
+
+        // Unknown clients include uncontrolled first loads and legacy editors.
+        // Retry after a later controlled page load instead of guessing.
+        if (hasUnleasedClients || !canPruneCaches()) return;
+        const unused = cacheKeys.filter(key => key.startsWith(cacheNamePrefix) && !leasedCacheNames.has(key));
+        // Only the current app is known to have stopped using the old sprite
+        // store. Be conservative while any older document is still open.
+        if (leasedCacheNames.size === 1 && cacheKeys.includes(obsoleteSpriteCache)) {
+            unused.push(obsoleteSpriteCache);
+        }
+        await Promise.all(unused.map(key => caches.delete(key)));
+    } catch (err) {
+        // Maintenance failures must not prevent activation or offline use.
+        console.warn('SW: Cache cleanup deferred.', err);
+    }
 }
 
 async function recordClientCacheLease(clientId) {
     const leaseCache = await caches.open(cacheLeaseName);
-    await leaseCache.put(
-        getClientCacheLeaseRequest(clientId),
-        new Response(cacheName, {headers: {'Content-Type': 'text/plain'}}));
+    const request = getClientCacheLeaseRequest(clientId);
+    if (await leaseCache.match(request)) return;
+    await leaseCache.put(request, new Response(cacheName, {headers: {'Content-Type': 'text/plain'}}));
 }
 
 async function getLiveClientCacheLeases() {
+    // Snapshot keys before clients so a document arriving during the scan
+    // cannot have its new lease mistaken for a stale one. Installation only
+    // reads this snapshot for the legacy recovery check.
+    const leaseCache = await caches.open(cacheLeaseName);
+    const leaseRequests = await leaseCache.keys();
     const liveClients = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     const liveClientIds = new Set(liveClients.map(client => client.id));
     const leasedClientIds = new Set();
     const leasedCacheNames = new Set([cacheName]);
-    const leaseCache = await caches.open(cacheLeaseName);
-    const leaseRequests = await leaseCache.keys();
+    const stale = [];
 
     await Promise.all(leaseRequests.map(async request => {
         const clientId = getClientIdFromLeaseRequest(request);
-        if (!clientId || !liveClientIds.has(clientId)) {
-            await leaseCache.delete(request);
+        if (!clientId) return;
+        if (!liveClientIds.has(clientId)) {
+            stale.push(request);
             return;
         }
 
@@ -203,7 +213,7 @@ async function getLiveClientCacheLeases() {
     }));
 
     return {
-        leasedCacheNames,
+        leasedCacheNames, leaseCache, stale,
         hasUnleasedClients: liveClients.some(client => !leasedClientIds.has(client.id)),
     };
 }
