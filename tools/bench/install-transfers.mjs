@@ -7,11 +7,14 @@ export const marker = '/service-worker.js?pkmds-install-boundary';
 
 function header(headers, name) {
     const prefix = name + ':';
-    return headers.find(line => line.startsWith(prefix))?.slice(prefix.length).trim();
+    return headers.find(line => line.toLowerCase().startsWith(prefix))?.slice(prefix.length).trim();
 }
 
 export function summarize(log, host, paths) {
     const types = log.constants.logEventTypes;
+    for (const type of ['HTTP2_SESSION_SEND_HEADERS', 'HTTP2_SESSION_RECV_HEADERS', 'HTTP2_SESSION_RECV_DATA']) {
+        assert.ok(Number.isInteger(types[type]), 'Missing NetLog event ' + type);
+    }
     const streams = new Map();
     const cold = {requests: 0, bytes: 0, assemblies: []};
     const warm = {requests: 0, bytes: 0, assemblies: []};
@@ -23,7 +26,9 @@ export function summarize(log, host, paths) {
         }
         if (type !== types.HTTP2_SESSION_SEND_HEADERS && type !== types.HTTP2_SESSION_RECV_HEADERS &&
             type !== types.HTTP2_SESSION_RECV_DATA) continue;
-        const key = source.id + '/' + (params.stream_id ?? params.id);
+        const id = params.stream_id ?? params.id;
+        assert.ok(Number.isInteger(id), 'Missing HTTP/2 stream ID');
+        const key = source.id + '/' + id;
         if (type === types.HTTP2_SESSION_SEND_HEADERS) {
             if (header(params.headers, ':authority') !== host) continue;
             const path = header(params.headers, ':path');
@@ -48,9 +53,9 @@ export function summarize(log, host, paths) {
         if (!stream) continue;
         const {record} = stream;
         if (type === types.HTTP2_SESSION_RECV_DATA) {
-            assert.ok(Number.isSafeInteger(params.length) && params.length >= 0);
-            stream.phase.bytes += params.length;
-            record.bytes += params.length;
+            assert.ok(Number.isSafeInteger(params.size) && params.size >= 0);
+            stream.phase.bytes += params.size;
+            record.bytes += params.size;
         } else {
             const status = Number(header(params.headers, ':status'));
             if (status >= 200) {
