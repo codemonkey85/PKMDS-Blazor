@@ -18,6 +18,9 @@ public partial class PokemonSlotComponent : IDisposable
     private string? failedOverviewItemPath;
 
     private LegalityStatus? legalityStatus;
+    private (DateOnly Local, DateOnly Go) legalityDates;
+    private (DateOnly Local, DateOnly Go) CurrentDates =>
+        (AppState as ISlotLegalityHost)?.SlotLegality?.CurrentDates ?? SlotLegalityCache.CaptureDates(TimeProvider.System);
 
     [Parameter]
     [EditorRequired]
@@ -163,7 +166,14 @@ public partial class PokemonSlotComponent : IDisposable
 
     private void RefreshSelection()
     {
-        if (rendered.Selection != GetClass())
+        // Another slot may already have refreshed the shared cache after midnight.
+        // Compare against the dates used for this indicator, even if its CSS is unchanged.
+        if (legalityStatus.HasValue && legalityDates != CurrentDates)
+        {
+            ComputeLegalityValid();
+            StateHasChanged();
+        }
+        else if (rendered.Selection != GetClass())
         {
             StateHasChanged();
         }
@@ -191,6 +201,7 @@ public partial class PokemonSlotComponent : IDisposable
             return;
         }
 
+        legalityDates = CurrentDates;
         legalityStatus = AppService.GetSlotLegality(pokemon, BoxNumber, SlotNumber, IsPartySlot);
     }
 

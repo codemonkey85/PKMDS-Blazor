@@ -70,6 +70,37 @@ public class SlotLegalityCacheTests
     }
 
     [Fact]
+    public async Task SelectionRechecksOccupiedSlotsOnlyWhenTheLegalityDatesChange()
+    {
+        var (save, state, _, _) = BunitTestHelpers.LoadSave("Black - Full Completion.sav");
+        var clock = new Clock();
+        var cache = state.SlotLegality = new SlotLegalityCache(save, clock);
+        var refresh = new Pkmds.Web.Services.RefreshService(state);
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        var pokemon = save.GetPartySlotAtIndex(0);
+        var cut = ctx.Render<PokemonSlotComponent>(p => p
+            .Add(c => c.IsPartySlot, true)
+            .Add(c => c.SlotNumber, 0)
+            .Add(c => c.Pokemon, pokemon)
+            .Add(c => c.OnSlotClick, EventCallback.Empty)
+            .Add(c => c.GetClassFunction, () => string.Empty));
+
+        await cut.InvokeAsync(refresh.RefreshSelection);
+        cache.Analyses.Should().Be(1);
+        clock.Now = clock.Now.AddSeconds(1);
+        await cut.InvokeAsync(refresh.RefreshSelection);
+        cache.Analyses.Should().Be(2);
+        await cut.InvokeAsync(refresh.RefreshSelection);
+        cache.Analyses.Should().Be(2);
+
+        clock.Now = clock.Now.AddDays(1);
+        app.GetSlotLegality(pokemon, 0, 1);
+        await cut.InvokeAsync(refresh.RefreshSelection);
+        cache.Analyses.Should().Be(4, "each slot tracks the dates of its own indicator");
+    }
+
+    [Fact]
     public void GoEncounterDayAdvancesAtUtcNoon()
     {
         var (save, _, _, app) = BunitTestHelpers.LoadSave("moon.sav");

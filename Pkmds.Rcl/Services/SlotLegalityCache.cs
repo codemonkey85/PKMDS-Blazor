@@ -36,6 +36,15 @@ public sealed class SlotLegalityCache(SaveFile save, TimeProvider? clock = null)
         return allocated;
     }
 
+    internal (DateOnly Local, DateOnly Go) CurrentDates => CaptureDates(clock ?? TimeProvider.System);
+
+    internal static (DateOnly Local, DateOnly Go) CaptureDates(TimeProvider time)
+    {
+        // IPogoDateRange clamps open-ended encounters to the UTC+12 date.
+        var utc = time.GetUtcNow().UtcDateTime;
+        return (DateOnly.FromDateTime(utc.ToLocalTime()), DateOnly.FromDateTime(utc.AddHours(12)));
+    }
+
     internal LegalityStatus Get(IAppService service, PKM pokemon, int? box, int slot, bool party)
     {
         // Let's Go has a single flat grid spanning PKHeX's logical boxes.
@@ -55,7 +64,7 @@ public sealed class SlotLegalityCache(SaveFile save, TimeProvider? clock = null)
             return Analyze(service, pokemon, party);
         }
 
-        var current = Context.Capture(save, clock ?? TimeProvider.System);
+        var current = Context.Capture(save, CurrentDates);
         if (context != current)
         {
             slots.Clear();
@@ -100,23 +109,21 @@ public sealed class SlotLegalityCache(SaveFile save, TimeProvider? clock = null)
     // Keep this projection in step with PKHeX.Core's LegalitySettings.
     private readonly record struct Context(
         string Trainer, uint Id, GameVersion Version, byte Gender, int Language,
-        (byte, byte, byte) Region, EntityImportFlags ImportFlags, DateOnly Date, DateOnly GoDate,
+        (byte, byte, byte) Region, EntityImportFlags ImportFlags, (DateOnly Local, DateOnly Go) Dates,
         (bool, bool, bool) Era, (bool, bool) WordFilter, (PKHexSeverity, PKHexSeverity) Home,
         (PKHexSeverity, bool, bool, bool, bool, bool, bool, bool, bool, bool) Handler,
         (PKHexSeverity, PKHexSeverity, bool, bool) Frame,
         (bool, PKHexSeverity, PKHexSeverity) Game, PKHexSeverity Nickname,
         (Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules, Rules) Names)
     {
-        public static Context Capture(SaveFile save, TimeProvider time)
+        public static Context Capture(SaveFile save, (DateOnly Local, DateOnly Go) dates)
         {
-            // IPogoDateRange clamps open-ended encounters to the UTC+12 date.
-            var utc = time.GetUtcNow().UtcDateTime;
             var s = ParseSettings.Settings;
             var r = s.Handler.Restrictions;
             var n = s.Nickname;
             return new(save.OT, save.ID32, save.Version, save.Gender, save.Language,
                 save is IRegionOrigin region ? (region.Country, region.Region, region.ConsoleRegion) : default,
-                SaveFile.DefaultImportFlags, DateOnly.FromDateTime(utc.ToLocalTime()), DateOnly.FromDateTime(utc.AddHours(12)),
+                SaveFile.DefaultImportFlags, dates,
                 (ParseSettings.AllowGBEraEvents, ParseSettings.IsExclusivelyNintendoSwitchGBA(), ParseSettings.AllowGen1Tradeback),
                 (s.WordFilter.CheckWordFilter, s.WordFilter.DisableWordFilterPastGen),
                 (s.HOMETransfer.HOMETransferTrackerNotPresent, s.HOMETransfer.ZeroHeightWeight),

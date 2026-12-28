@@ -6,6 +6,8 @@ public partial class LegalityReportTab : RefreshAwareComponent
     private bool hasRun;
     private bool isLegalizing;
     private bool isScanning;
+    private bool disposed;
+    internal Func<Task> YieldScanAsync { get; set; } = static () => Task.Delay(1);
     private List<LegalityReportEntry> legalityReportEntries = [];
     private LegalizationRun? reportRun;
     private LegalityStatus? statusFilter;
@@ -305,6 +307,7 @@ public partial class LegalityReportTab : RefreshAwareComponent
     {
         if (disposing)
         {
+            disposed = true;
             reportRun?.Cancel();
             reportRun = null;
         }
@@ -314,7 +317,7 @@ public partial class LegalityReportTab : RefreshAwareComponent
 
     private async Task RunScanAsync()
     {
-        if (AppState.SaveFile is not { } saveFile)
+        if (disposed || isScanning || isLegalizing || AppState.SaveFile is not { } saveFile)
         {
             return;
         }
@@ -328,8 +331,24 @@ public partial class LegalityReportTab : RefreshAwareComponent
         statusFilter = null;
         StateHasChanged();
 
-        // Yield once so the spinner renders before the CPU-bound sweep begins.
-        await Task.Delay(1);
+        // A yield can let the user close the report or replace the save.
+        // Check before reading any more slots, including after the initial render.
+        async Task<bool> CanContinueAsync()
+        {
+            await YieldScanAsync();
+            if (!disposed && ReferenceEquals(saveFile, AppState.SaveFile))
+            {
+                return true;
+            }
+
+            isScanning = false;
+            return false;
+        }
+
+        if (!await CanContinueAsync())
+        {
+            return;
+        }
 
         var entries = new List<LegalityReportEntry>();
 
@@ -369,14 +388,12 @@ public partial class LegalityReportTab : RefreshAwareComponent
             }
 
             // Yield after every box so the progress spinner stays animated.
-            await Task.Delay(1);
+            if (!await CanContinueAsync())
+            {
+                return;
+            }
         }
 
-        if (!ReferenceEquals(saveFile, AppState.SaveFile))
-        {
-            isScanning = false;
-            return;
-        }
         scannedSave = saveFile;
         legalityReportEntries = entries;
         isScanning = false;

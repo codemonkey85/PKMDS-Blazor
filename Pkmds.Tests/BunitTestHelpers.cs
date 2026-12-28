@@ -70,7 +70,7 @@ internal class TestAppState : IAppState, ISlotLegalityHost
 {
     public string CurrentLanguage { get; set; } = "en";
     public int CurrentLanguageId => 2;
-    public SlotLegalityCache? SlotLegality { get; private set; }
+    public SlotLegalityCache? SlotLegality { get; set; }
     public SaveFile? SaveFile
     {
         get;
