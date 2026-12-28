@@ -49,12 +49,7 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
         }
 
         AppState.BoxEdit.MoveRight();
-        AppState.SaveFile.CurrentBox = AppState.BoxEdit.CurrentBox;
-
-        AppState.SelectedBoxNumber = null;
-        AppState.SelectedBoxSlotNumber = null;
-
-        RefreshService.RefreshBoxState();
+        FinishBoxNavigation();
     }
 
     private void GoToPreviousBox()
@@ -65,12 +60,7 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
         }
 
         AppState.BoxEdit.MoveLeft();
-        AppState.SaveFile.CurrentBox = AppState.BoxEdit.CurrentBox;
-
-        AppState.SelectedBoxNumber = null;
-        AppState.SelectedBoxSlotNumber = null;
-
-        RefreshService.RefreshBoxState();
+        FinishBoxNavigation();
     }
 
     private void OnBoxChanged(int newBox)
@@ -81,12 +71,22 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
         }
 
         AppState.BoxEdit.LoadBox(newBox);
-        AppState.SaveFile.CurrentBox = AppState.BoxEdit.CurrentBox;
+        FinishBoxNavigation();
+    }
 
+    private void FinishBoxNavigation()
+    {
+        AppState.SaveFile!.CurrentBox = AppState.BoxEdit!.CurrentBox;
+        var hadBoxSelection = AppState.SelectedBoxSlotNumber is not null;
         AppState.SelectedBoxNumber = null;
         AppState.SelectedBoxSlotNumber = null;
-
         RefreshService.RefreshBoxState();
+        // The editor depends on SelectedSlotsAreValid. Leave the edit buffer
+        // intact so the existing unsaved-changes guard can still inspect it.
+        if (hadBoxSelection)
+        {
+            RefreshService.RefreshSelection();
+        }
     }
 
     private int GetBoxPokemonCount(int boxId)
