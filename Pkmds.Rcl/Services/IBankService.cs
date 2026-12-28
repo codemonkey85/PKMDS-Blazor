@@ -5,6 +5,12 @@ namespace Pkmds.Rcl.Services;
 /// </summary>
 public interface IBankService
 {
+    /// <summary>Loads searchable metadata in ID order, rebuilding missing summaries from the original bytes.</summary>
+    Task<BankIndex> GetIndexAsync();
+
+    /// <summary>Reads a page or explicit selection in request order, reporting missing and unreadable IDs.</summary>
+    Task<BankReadResult> GetByIdsAsync(long[] ids);
+
     /// <summary>Reads available Pokémon and reports unreadable IDs without changing stored data.</summary>
     Task<BankReadResult> GetAllAsync();
 

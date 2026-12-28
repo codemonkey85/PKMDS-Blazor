@@ -190,6 +190,50 @@ public sealed class ApplicationBenchmarkRunner(HttpClient http, IJSRuntime js)
             return Task.CompletedTask;
         }, "Read all synthetic rows through real JSON/Base64/PKM rehydration. Verification is outside timing/counters."));
 
+        var beforePaging = await bridge.InvokeAsync<string>("fingerprint", await bank.ExportAsync());
+        var pageSize = Math.Min(expectedCount, 20);
+        BankIndex index = null!;
+        BankReadResult page = null!;
+        async Task OpenPageAsync()
+        {
+            index = await bank.GetIndexAsync();
+            page = await bank.GetByIdsAsync(index.Entries.Take(pageSize).Select(x => x.Id).ToArray());
+        }
+
+        Task VerifyPageAsync()
+        {
+            if (index.Entries.Count != expectedCount || index.UnreadableIds.Count != 0 ||
+                !page.Entries.Select(x => x.Id).SequenceEqual(readEntries.Take(pageSize).Select(x => x.Id)))
+            {
+                throw new InvalidOperationException("Bank page count or order changed.");
+            }
+
+            VerifyBankEntries(page.Entries, expectedBytes, pageSize, importedStart);
+            return Task.CompletedTask;
+        }
+
+        foreach (var migration in new[] { true, false })
+        {
+            var name = migration ? "bank-first-rebuild" : "bank-first-page";
+            var result = await measure.RunAsync(name, migration ? 1 : config.Iterations, pageSize,
+                OpenPageAsync, VerifyPageAsync, "Summary scan and first page.", warmup: !migration);
+            if (index.Rebuilt != (migration ? expectedCount - importedStart : 0))
+            {
+                throw new InvalidOperationException("Unexpected Bank summary rebuild count.");
+            }
+
+            results.Add(result with
+            {
+                Notes = FormattableString.Invariant(
+                    $"Last open: {index.ReadMs:F2} ms JS getAll, {index.SummaryBytes} summary bytes, {index.TotalPayloadBytes + page.PayloadBytes} UTF-8 payload bytes including repairs and page, {index.Rebuilt + page.Entries.Count} records decoded.")
+            });
+        }
+
+        if (beforePaging != await bridge.InvokeAsync<string>("fingerprint", await bank.ExportAsync()))
+        {
+            throw new InvalidOperationException("Bank paging changed the backup.");
+        }
+
         // Verify the real export path too, outside the timed import/read operations.
         var exported = JsonSerializer.Deserialize(await bank.ExportAsync(), BankService.BankJsonContext.Default.RawEntryArray)
                        ?? throw new InvalidOperationException("Bank export returned null.");
@@ -274,7 +318,7 @@ public sealed class ApplicationBenchmarkRunner(HttpClient http, IJSRuntime js)
             Suite = config.BankOnly ? "bank" : "application",
             Results = results,
             Fixtures = fixtures,
-            Notes = "One warm-up per workload. Timings and managed counters exclude validation. Allocation deltas are process-wide, include harness/other managed activity, and exclude JS/native allocations. Heap values are snapshots without forced GC, not peak memory. Event-loop delay covers each whole measured batch including validation/counter overhead; it is not a real large-list interaction test. Bank is append-only in an initially empty harness context; discard the context to clean up.",
+            Notes = "One warm-up per workload except the first Bank rebuild. Timings and managed counters exclude validation. Allocation deltas are process-wide, include harness/other managed activity, and exclude JS/native allocations. Heap values are snapshots without forced GC, not peak memory. Event-loop delay covers each whole measured batch including validation/counter overhead; it is not a real large-list interaction test. Bank is append-only in an initially empty harness context; discard the context to clean up.",
         };
     }
 
@@ -334,9 +378,9 @@ public sealed class ApplicationBenchmarkRunner(HttpClient http, IJSRuntime js)
         private readonly bool allocationsAvailable = ProbeAllocationCounter();
 
         internal async Task<BenchmarkResult> RunAsync(string name, int iterations, int operations,
-            Func<Task> operation, Func<Task> verify, string notes)
+            Func<Task> operation, Func<Task> verify, string notes, bool warmup = true)
         {
-            for (var i = 0; i < WarmupIterations; i++)
+            for (var i = 0; warmup && i < WarmupIterations; i++)
             {
                 await operation();
                 await verify();

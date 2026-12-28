@@ -55,7 +55,7 @@
                            Color="@Color.Primary"
                            StartIcon="@Icons.Material.Filled.Download"
                            OnClick="@ImportFromSaveAsync"
-                           Disabled="@isBusy">
+                           Disabled="@(isBusy || isLoading)">
                     Add from Save
                 </MudButton>
             }
@@ -67,7 +67,7 @@
                 <CustomContent>
                     <MudButton Variant="@Variant.Outlined"
                                StartIcon="@Icons.Material.Filled.UploadFile"
-                               Disabled="@isBusy"
+                               Disabled="@(isBusy || isLoading)"
                                OnClick="@context.OpenFilePickerAsync">
                         Import File
                     </MudButton>
@@ -99,7 +99,7 @@
                                Color="@Color.Secondary"
                                StartIcon="@Icons.Material.Filled.MoveToInbox"
                                OnClick="@SendSelectedToSaveAsync"
-                               Disabled="@isBusy">
+                               Disabled="@(isBusy || isLoading)">
                         Send to Save (@selectedIds.Count)
                     </MudButton>
                 }
@@ -108,7 +108,7 @@
                            Color="@Color.Primary"
                            StartIcon="@Icons.Material.Filled.Download"
                            OnClick="@ExportSelectedAsync"
-                           Disabled="@isBusy">
+                           Disabled="@(isBusy || isLoading)">
                     Export .pk* (@selectedIds.Count)
                 </MudButton>
 
@@ -116,7 +116,7 @@
                            Color="@Color.Error"
                            StartIcon="@Icons.Material.Filled.Delete"
                            OnClick="@DeleteSelectedAsync"
-                           Disabled="@isBusy">
+                           Disabled="@(isBusy || isLoading)">
                     Delete (@selectedIds.Count)
                 </MudButton>
             }
@@ -135,7 +135,7 @@
                   AlignItems="@AlignItems.Center">
 
             <MudTextField @bind-Value="searchText"
-                          @bind-Value:after="ApplyFilter"
+                          @bind-Value:after="ApplyFilterAsync"
                           Label="Search species / nickname"
                           Variant="@Variant.Outlined"
                           Clearable
@@ -145,7 +145,7 @@
                        Value="@shinyOnly"
                        Color="@Color.Primary"
                        Label="Shiny only"
-                       ValueChanged="@(v => { Haptics.Tap(); shinyOnly = v; ApplyFilter(); })"/>
+                       ValueChanged="@(async v => { Haptics.Tap(); shinyOnly = v; await ApplyFilterAsync(); })"/>
 
             @if (filteredEntries.Count != entries.Count)
             {
@@ -251,7 +251,7 @@
                                                StartIcon="@Icons.Material.Filled.MoveToInbox"
                                                Color="@Color.Default"
                                                OnClick="@(() => SendToSave(entry))"
-                                               Disabled="@isBusy"
+                                               Disabled="@(isBusy || isLoading)"
                                                title="Send to save">
                                         Send
                                     </MudButton>
@@ -261,7 +261,7 @@
                                            StartIcon="@Icons.Material.Filled.Download"
                                            Color="@Color.Default"
                                            OnClick="@(() => ExportSingleAsync(entry))"
-                                           Disabled="@isBusy"
+                                           Disabled="@(isBusy || isLoading)"
                                            title="Export as .pk* file">
                                     Export
                                 </MudButton>
@@ -270,7 +270,7 @@
                                            StartIcon="@Icons.Material.Filled.Delete"
                                            Color="@Color.Error"
                                            OnClick="@(() => DeleteOneAsync(entry))"
-                                           Disabled="@isBusy"
+                                           Disabled="@(isBusy || isLoading)"
                                            title="Remove from bank">
                                     Remove
                                 </MudButton>
@@ -286,13 +286,13 @@
                   AlignItems="@AlignItems.Center"
                   Class="pa-2">
             <MudPagination @bind-Selected="currentPage"
-                           @bind-Selected:after="UpdatePagination"
+                           @bind-Selected:after="UpdatePaginationAsync"
                            Count="@TotalPages"
                            ShowNextButton/>
 
             <MudSelect T="int"
                        @bind-Value="pageSize"
-                       @bind-Value:after="OnPageSizeChanged"
+                       @bind-Value:after="OnPageSizeChangedAsync"
                        Label="Per page"
                        Style="max-width: 100px;">
                 @foreach (var size in PageSizes)

@@ -50,6 +50,43 @@ test('Bank JSON restores unreadable records without losing payloads or overwriti
     const withoutId = ({ id, ...record }) => record;
     assert.deepEqual(restored.slice(1).map(withoutId), original.map(withoutId));
 
+    // Untrusted imports require a rebuild. Even a hand-written summary cannot
+    // override the bytes, and a partial repair must survive the next open.
+    const indexed = await destination.evaluate(async () => {
+        const parse = bytes => JSON.parse(new TextDecoder().decode(bytes));
+        const initial = parse(await bank.readSummaries());
+        const updates = [{id: 2, bytesBase64: 'changed', meta: {ext: 'pk9', species: 25}}];
+        await bank.cacheSummaries(new TextEncoder().encode(JSON.stringify(updates)));
+        const afterRace = parse(await bank.readSummaries());
+        return {initial, afterRace, batch: parse(await bank.readByIds([5, 2, 42]))};
+    });
+    assert.ok(indexed.initial.rows.every(row => row.needsRepair && !('bytesBase64' in row)));
+    assert.deepEqual(indexed.afterRace.rows, indexed.initial.rows);
+    assert.deepEqual(indexed.batch, [restored[4], restored[1], {id: 42}]);
+    assert.deepEqual(await contents(destination), restored);
+
+    const mixed = await freshBank();
+    const result = await mixed.evaluate(async () => {
+        const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
+        const encode = value => new TextEncoder().encode(JSON.stringify(value));
+        const meta = {species: 25, nickname: 'ピカチュウ', isShiny: true, ext: 'pk9', tag: 'évent'};
+        await bank.addPokemon('AQID', meta);
+        await bank.importAll(encode([{bytesBase64: 'BAUG', meta: {...meta, species: 133}}, {bytesBase64: 'BwgJ', meta}]));
+        const before = await bank.exportAll();
+        await bank.cacheSummaries(encode([{id: 2, bytesBase64: 'BAUG', meta}]));
+        const rows = decode(await bank.readSummaries()).rows;
+        const after = await bank.exportAll();
+        await bank.deletePokemon(2);
+        await bank.cacheSummaries(encode([{id: 2, bytesBase64: 'BAUG', meta}]));
+        return {before: Array.from(before), after: Array.from(after), rows, remaining: decode(await bank.readSummaries()).rows};
+    });
+    assert.deepEqual(result.before, result.after);
+    assert.equal(result.rows[0].nickname, 'ピカチュウ');
+    assert.equal(result.rows[1].species, 25);
+    assert.equal(result.rows[2].needsRepair, true);
+    assert.ok(result.rows.every(row => !('bytesBase64' in row)));
+    assert.deepEqual(result.remaining.map(row => row.id), [1, 3]);
+
     // A mixed file with an unrelated object must fail before the first insert.
     await assert.rejects(destination.evaluate(rows =>
         bank.importAll(new TextEncoder().encode(JSON.stringify(rows))), [original[0], {}]), /Unrecognized Bank record/);
