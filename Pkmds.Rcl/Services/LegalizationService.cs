@@ -2,7 +2,7 @@ namespace Pkmds.Rcl.Services;
 
 /// <summary>
 /// Auto-Legality engine ported from the PKHeX ALM plugin, adapted for Blazor WASM.
-/// In WASM, responsiveness comes from cooperative yielding (Task.Yield) inside the
+/// In WASM, responsiveness comes from cooperative yielding (Task.Delay) inside the
 /// legalization loop rather than wrapping the work in Task.Run.
 /// </summary>
 public sealed class LegalizationService(IAppState appState) : ILegalizationService
@@ -158,41 +158,29 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         PKM? bestFishyAttempt = null;
         var attemptCount = 0;
 
-        // Linked token that also fires when the per-call timeout elapses so inner sync
-        // hot loops (Gen 9 Tera seed search etc.) can bail out instead of monopolising
-        // the thread for the full upper bound of their iteration cap.
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-        var budgetCt = timeoutCts.Token;
+        var budget = new AttemptBudget(timer, timeoutSeconds, async, ct);
 
-        foreach (var enc in encounters)
+        LegalizationOutcome Stopped()
         {
             if (ct.IsCancellationRequested)
             {
-                return new LegalizationFailure(
-                    bestAttempt ?? BuildSetFallback(blank, sav, set),
-                    "Cancelled.");
+                return new LegalizationFailure(bestAttempt ?? BuildSetFallback(blank, sav, set), "Cancelled.");
             }
-
-            if (timer.Elapsed.TotalSeconds >= timeoutSeconds)
-            {
-                // If we have a Valid-but-Fishy attempt, return it as Success — better
-                // than reporting Timeout when we actually produced a usable PKM.
-                if (bestFishyAttempt is not null)
-                {
-                    return new LegalizationSuccess(bestFishyAttempt);
-                }
-
-                return new LegalizationTimeout(
-                    bestAttempt ?? BuildSetFallback(blank, sav, set),
+            return bestFishyAttempt is not null
+                ? new LegalizationSuccess(bestFishyAttempt)
+                : new LegalizationTimeout(bestAttempt ?? BuildSetFallback(blank, sav, set),
                     $"Timed out after {timeoutSeconds}s ({attemptCount} encounters tried).");
-            }
+        }
 
+        foreach (var enc in encounters)
+        {
+            if (ct.IsCancellationRequested || budget.Expired) return Stopped();
             attemptCount++;
 
             // Pre-filter: skip encounters that are obviously incompatible.
             if (!IsEncounterValid(set, enc))
             {
+                if (budget.ShouldYield) await budget.YieldAsync();
                 continue;
             }
 
@@ -204,11 +192,12 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
             // which schedules via setTimeout and actually releases the main thread.
             if (async)
             {
-                await Task.Delay(1, ct);
+                await budget.YieldAsync();
             }
 
             try
             {
+                await budget.CheckpointAsync();
                 PKM? pk;
 
                 if (preserveDetails && existingPkm is not null)
@@ -246,7 +235,8 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
                     }
 
                     // Apply RNG-correlated PID/IV for encounter types that require it.
-                    PreSetPidIv(raw, enc, set, adjustedCriteria, budgetCt);
+                    await budget.CheckpointAsync();
+                    await PreSetPidIvAsync(raw, enc, set, adjustedCriteria, budget);
 
                     // Convert to target format.
                     pk = EntityConverter.ConvertToType(raw, destType, out _);
@@ -256,6 +246,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
                     }
 
                     // Apply the user's requested details on top of the legal base.
+                    await budget.CheckpointAsync();
                     pk.ApplySetDetails(set);
 
                     // Post-application fixes.
@@ -263,7 +254,9 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
                 }
 
                 // Validate the result.
+                await budget.CheckpointAsync();
                 var la = new LegalityAnalysis(pk);
+                await budget.CheckpointAsync();
                 if (la.Valid && pk.Species == set.Species)
                 {
                     pk.RefreshChecksum();
@@ -286,14 +279,16 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
             }
             catch (OperationCanceledException)
             {
-                // Either the user cancelled or the per-call timeout fired mid-attempt.
-                // Let the outer loop guards handle it on the next iteration.
+                if (ct.IsCancellationRequested || budget.Expired) return Stopped();
+                throw;
             }
             catch
             {
                 // Encounter conversion can throw for incompatible formats; skip silently.
             }
         }
+
+        if (ct.IsCancellationRequested || budget.Expired) return Stopped();
 
         // Exhausted all encounters. If we found a Valid-but-Fishy PKM earlier, return it
         // as Success rather than Failed.
@@ -316,6 +311,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
 
         var haxResult = await TryHaXRetry(
             set, sav, destType, criteria, encounters, timer, timeoutSeconds, async, ct);
+        if (ct.IsCancellationRequested || budget.Expired) return Stopped();
         if (haxResult is not null)
         {
             return haxResult;
@@ -599,22 +595,46 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
     //  PID/IV pre-setting for RNG-correlated encounters
     // ──────────────────────────────────────────────────────────────────────
 
+    // WASM timers cannot fire while a synchronous loop owns the thread. Check
+    // wall time directly and yield to the browser only on the async path.
+    private sealed class AttemptBudget(Stopwatch timer, int seconds, bool cooperative, CancellationToken ct)
+    {
+        private long lastYield;
+        public bool Expired => timer.Elapsed.TotalSeconds >= seconds;
+        public bool ShouldYield => cooperative && timer.ElapsedMilliseconds - lastYield >= 12;
+
+        public async ValueTask CheckpointAsync()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Expired) throw new OperationCanceledException();
+            if (!ShouldYield) return;
+            await YieldAsync();
+            if (Expired) throw new OperationCanceledException();
+        }
+
+        public async ValueTask YieldAsync()
+        {
+            await Task.Delay(1, ct);
+            lastYield = timer.ElapsedMilliseconds;
+        }
+    }
+
     /// <summary>
     /// Applies RNG-correlated PID/IV for encounter types that require it.
     /// Ported from ALM's PreSetPIDIV. This is what fixes the Gen 3-5 PID correlation issue.
     /// </summary>
-    private static void PreSetPidIv(
+    private static async ValueTask PreSetPidIvAsync(
         PKM pk,
         IEncounterable enc,
         ShowdownSet set,
         EncounterCriteria criteria,
-        CancellationToken ct)
+        AttemptBudget budget)
     {
         switch (enc)
         {
             // Gen 9 Tera Raids: use PKHeX.Core's built-in TryApply.
             case ITeraRaid9:
-                ApplyTeraRaidPidIv(pk, enc, set, criteria, ct);
+                await ApplyTeraRaidPidIvAsync(pk, enc, set, criteria, budget);
                 return;
             // Gen 8 SwSh overworld correlation.
             case IOverworldCorrelation8 ow when pk is PK8 pk8:
@@ -630,7 +650,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
                     var shiny = set.Shiny
                         ? Shiny.Always
                         : Shiny.Never;
-                    FindWildPidIv8(pk8, shiny, flawless, ct);
+                    await FindWildPidIv8Async(pk8, shiny, flawless, budget);
 
                     return;
                 }
@@ -657,19 +677,19 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         // Gen 3-5: PID↔IV↔Nature correlation via LCRNG.
         if (enc.Generation is 3 or 4 or 5 && enc is not MysteryGift && enc is not IEncounterEgg)
         {
-            ApplyClassicPidIv(pk, enc, set, ct);
+            await ApplyClassicPidIvAsync(pk, enc, set, budget);
         }
     }
 
     /// <summary>
     /// Gen 9 Tera Raid PID/IV generation via XOROSHIRO.
     /// </summary>
-    private static void ApplyTeraRaidPidIv(
+    private static async ValueTask ApplyTeraRaidPidIvAsync(
         PKM pk,
         IEncounterable enc,
         ShowdownSet set,
         EncounterCriteria criteria,
-        CancellationToken ct)
+        AttemptBudget budget)
     {
         if (pk is not PK9 pk9)
         {
@@ -681,7 +701,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         {
             if ((i & 0x3F) == 0)
             {
-                ct.ThrowIfCancellationRequested();
+                await budget.CheckpointAsync();
             }
 
             var seed = (ulong)Random.Shared.NextInt64();
@@ -747,7 +767,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
     /// The entire EC→PID→IV→Height→Weight sequence must derive from the same original seed
     /// to satisfy the overworld correlation legality checks.
     /// </summary>
-    private static void FindWildPidIv8(PK8 pk, Shiny shiny, int flawless, CancellationToken ct)
+    private static async ValueTask FindWildPidIv8Async(PK8 pk, Shiny shiny, int flawless, AttemptBudget budget)
     {
         static bool MatchesShinyConstraint(Shiny s, uint xor) => s switch
         {
@@ -767,7 +787,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         {
             if ((iter++ & 0xFF) == 0)
             {
-                ct.ThrowIfCancellationRequested();
+                await budget.CheckpointAsync();
             }
 
             var seed = (uint)Random.Shared.Next();
@@ -837,7 +857,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
     /// then derives IVs from the same RNG sequence.
     /// Uses the same approach as PidEcDialog.GenerateWithMethod.
     /// </summary>
-    private static void ApplyClassicPidIv(PKM pk, IEncounterable enc, ShowdownSet set, CancellationToken ct)
+    private static async ValueTask ApplyClassicPidIvAsync(PKM pk, IEncounterable enc, ShowdownSet set, AttemptBudget budget)
     {
         // Gen 5 PID is not RNG-correlated.
         if (enc.Generation == 5)
@@ -860,7 +880,7 @@ public sealed class LegalizationService(IAppState appState) : ILegalizationServi
         {
             if ((count & 0xFFF) == 0)
             {
-                ct.ThrowIfCancellationRequested();
+                await budget.CheckpointAsync();
             }
 
             var seed = (uint)Random.Shared.Next();

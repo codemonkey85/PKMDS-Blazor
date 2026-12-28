@@ -112,6 +112,51 @@ public class LegalizationOutcomeTests
         }
     }
 
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("save")]
+    [InlineData("edit")]
+    public async Task EditorRejectsAnAbandonedSuccess(string reason)
+    {
+        var (save, state, refresh, app) = BunitTestHelpers.LoadSave("Black - Full Completion.sav");
+        var input = save.GetPartySlotAtIndex(0);
+        input.Ability = 0;
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new FixedLegalizationService(new LegalizationSuccess(input.Clone()), resume.Task);
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        ctx.Services.AddSingleton<ILegalizationService>(service);
+        ctx.Render<MudPopoverProvider>();
+        var replacements = new List<PKM>();
+        var cut = ctx.Render<LegalityTab>(p => p
+            .Add(c => c.Pokemon, input)
+            .Add(c => c.Analysis, app.GetLegalityAnalysis(input))
+            .Add(c => c.OnPokemonLegalized, (PKM pokemon) => replacements.Add(pokemon)));
+        var pending = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Legalize")
+            .ClickAsync(new MouseEventArgs());
+        try
+        {
+            var token = await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+            await cut.InvokeAsync(() =>
+            {
+                switch (reason)
+                {
+                    case "cancel": app.Legalization.Current!.Cancel(); break;
+                    case "save": state.SaveFile = new SAV7SM(); break;
+                    case "edit": input.EXP++; break;
+                }
+            });
+            token.IsCancellationRequested.Should().Be(reason == "cancel");
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        await pending;
+        replacements.Should().BeEmpty();
+        app.Legalization.Current.Should().BeNull();
+    }
+
     [Fact]
     public async Task ReportBatchDisposalCancelsPendingResultWithoutWriting()
     {
