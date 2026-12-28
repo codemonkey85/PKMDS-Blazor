@@ -2,6 +2,8 @@ namespace Pkmds.Rcl.Components;
 
 public partial class LetsGoBoxGrid
 {
+    protected override RefreshEvents SubscribeTo => RefreshEvents.AppState | RefreshEvents.BoxState;
+
     private async Task SetSelectedPokemon(PKM? pokemon, int slotNumber)
     {
         if (!await UnsavedChangesGuard.ConfirmAsync(
