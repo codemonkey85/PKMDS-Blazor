@@ -116,6 +116,10 @@ jobs:
           node tools/verify-service-worker-assets.mjs release/wwwroot
           node tools/bench/release-loopback.mjs
 
+      - name: Measure published editor responsiveness offline
+        timeout-minutes: 10
+        run: node tools/bench/release-loopback.mjs --interactions
+
       - name: Upload release diagnostics
         if: always()
         uses: actions/upload-artifact@v7

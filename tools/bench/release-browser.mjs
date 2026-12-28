@@ -7,7 +7,7 @@ const timeout = 120000;
 const welcome = '.welcome-empty-state';
 const diagnostics = 'measurements/release';
 
-async function session(engine, origin, label, run) {
+export async function session(engine, origin, label, run) {
     await mkdir(diagnostics, {recursive: true});
     const boundary = await releaseProxy(origin);
     let browser;

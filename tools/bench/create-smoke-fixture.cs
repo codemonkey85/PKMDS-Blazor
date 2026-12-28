@@ -28,9 +28,21 @@ pokemon.RefreshChecksum();
 "FEEB"u8.CopyTo(save.Data[^0x1F0..]);
 var bytes = new byte[pokemon.SIZE_STORED];
 pokemon.WriteDecryptedDataStored(bytes);
+var emptySave = save.Write().ToArray();
+// Separate populated copy for the offline editor interaction benchmark.
+foreach (var (slot, species) in new[] { (0, Species.Latios), (1, Species.Pikachu), (2, Species.Eevee) })
+{
+    var entry = pokemon.Clone();
+    entry.Species = (ushort)species;
+    entry.Move1 = (ushort)Move.Tackle;
+    entry.EXP = 125000;
+    entry.RefreshChecksum();
+    save.SetBoxSlotAtIndex(entry, 0, slot);
+}
 Directory.CreateDirectory("measurements");
 File.WriteAllText("measurements/smoke-fixture.json", JsonSerializer.Serialize(new
 {
-    save = save.Write().ToArray(),
+    save = emptySave,
+    editor = save.Write().ToArray(),
     pokemon = bytes
 }));

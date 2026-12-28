@@ -31,8 +31,14 @@ server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
     const origin = 'http://127.0.0.1:' + server.address().port;
-    await upgrade(origin, release, async () => { previous = false; });
-    await fresh(origin, release);
+    if (process.argv.includes('--interactions')) {
+        previous = false;
+        const {interactions} = await import('./editor-interactions.mjs');
+        await interactions(origin);
+    } else {
+        await upgrade(origin, release, async () => { previous = false; });
+        await fresh(origin, release);
+    }
 } finally {
     server.close();
     server.closeAllConnections();
