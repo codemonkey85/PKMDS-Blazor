@@ -11,6 +11,8 @@ else if (fixture is not null)
     <button id="open" @onclick="() => opened = true">Open</button>
     <button id="style" @onclick="ChangeStyle">Change sprites</button>
     <button id="edit" @onclick="Edit">Edit slot</button>
+    <button id="swap" @onclick="() => Swap(false)">Swap box slots</button>
+    <button id="party" @onclick="() => Swap(true)">Reorder party</button>
     <button id="sample" @onclick="Sample">Sample</button>
     <output id="metrics">@sample</output>
     <button id="memory" @onclick="MeasureMemory">Measure cache</button>
@@ -27,6 +29,15 @@ else if (fixture is not null)
 
     private SaveFile? fixture;
     private bool opened;
+    private int renders;
+    private int broad;
+    private int boxes;
+    private int parties;
+
+    private void Rendered() => renders++;
+    private void AppChanged() => broad++;
+    private void BoxChanged() => boxes++;
+    private void PartyChanged() => parties++;
     private string? error;
     private string? sample;
     private string? memory;
@@ -55,7 +66,12 @@ else if (fixture is not null)
             {
                 fixture.SetBoxSlotAtIndex(rows[i], i);
             }
+            fixture.PartyData = [rows[3].Clone(), rows[4].Clone()];
             fixture.CurrentBox = 0;
+            PokemonSlotComponent.RenderObserved = Rendered;
+            RefreshService.OnAppStateChanged += AppChanged;
+            RefreshService.OnBoxStateChanged += BoxChanged;
+            RefreshService.OnPartyStateChanged += PartyChanged;
             ParseSettings.InitFromSaveFileData(fixture);
             AppState.SaveFile = fixture;
             AppState.SlotLegality!.Enabled = !Uncached;
@@ -71,7 +87,7 @@ else if (fixture is not null)
     private void Sample()
     {
         var cache = AppState.SlotLegality!;
-        sample = $"{cache.Analyses},{cache.Count},{cache.SnapshotBytes},{GC.GetTotalAllocatedBytes(true)},{AppState.BoxEdit!.CurrentBox},{AppState.SelectedBoxSlotNumber}";
+        sample = $"{cache.Analyses},{cache.Count},{cache.SnapshotBytes},{GC.GetTotalAllocatedBytes(true)},{AppState.BoxEdit!.CurrentBox},{AppState.SelectedBoxSlotNumber},{renders},{broad},{boxes},{parties}";
     }
 
     private void MeasureMemory()
@@ -86,6 +102,13 @@ else if (fixture is not null)
         }
         var allocated = GC.GetTotalAllocatedBytes(true) - before;
         memory = $"{cache.MeasureCopyBytes()},{allocated}";
+    }
+
+    private void Swap(bool party)
+    {
+        int? box = party ? null : 0;
+        AppService.MovePokemon(box, 0, party, box, 1, party);
+        AppService.ClearSelection();
     }
 
     private void ChangeStyle()
@@ -104,6 +127,13 @@ else if (fixture is not null)
 
     public void Dispose()
     {
+        if (PokemonSlotComponent.RenderObserved == Rendered)
+        {
+            PokemonSlotComponent.RenderObserved = null;
+        }
+        RefreshService.OnAppStateChanged -= AppChanged;
+        RefreshService.OnBoxStateChanged -= BoxChanged;
+        RefreshService.OnPartyStateChanged -= PartyChanged;
         if (fixture is not null && ReferenceEquals(AppState.SaveFile, fixture))
         {
             AppState.SpriteStyle = originalStyle;

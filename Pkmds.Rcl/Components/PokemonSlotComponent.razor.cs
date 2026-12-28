@@ -8,6 +8,9 @@ public partial class PokemonSlotComponent : IDisposable
     // Actual URLs distinguish games, forms, genders and styles, including shared Trade slots.
     private static readonly HashSet<string> HighResLoadedUrls = new(StringComparer.Ordinal);
 
+    // Set only by the isolated, single-editor browser fixture.
+    internal static Action? RenderObserved { get; set; }
+
     private bool highResLoaded;
     private bool isDragOverWithExternalFile;
     private string? highResUrl;

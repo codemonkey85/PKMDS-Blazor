@@ -14,10 +14,12 @@ export async function profileSlots(page, baseUrl, timeout) {
             if (await page.locator('#bench-error').count()) throw new Error(await page.textContent('#bench-error'));
             let previous = await page.textContent('#metrics');
             for (const [name, selector, expected] of [
-                ['open', '#open', 30],
-                ['select', '.square-slot[title="Pikachu"]', 0],
+                ['open', '#open', 32],
+                ['select', '.storage-box .square-slot[title="Pikachu"]', 0],
                 ['sprites', '#style', 0],
                 ['edit', '#edit', 1],
+                ['swap', '#swap', 2],
+                ['party', '#party', 2],
                 ['next', '[title="Next Box"]', 30],
                 ['revisit', '[title="Previous Box"]', 0]
             ]) {
@@ -36,12 +38,14 @@ export async function profileSlots(page, baseUrl, timeout) {
                 const [analyses, entries, snapshots, allocated, box] = sample.split(',').map(Number);
                 const delta = analyses - Number(previous.split(',')[0]);
                 const bytes = allocated - Number(previous.split(',')[3]);
+                const [renders, appEvents, boxEvents, partyEvents] = sample.split(',').slice(6)
+                    .map((value, i) => Number(value) - Number(previous.split(',')[i + 6]));
                 previous = sample;
                 if (cached) assert.equal(delta, expected, name + ' fresh slot analyses');
                 if (name === 'select') assert.equal(sample.split(',')[5], '0');
                 assert.equal(box, name === 'next' ? 1 : 0);
                 const label = [width, cached ? 'cached' : 'fresh', name].join('-');
-                const observation = {label, elapsed, analyses: delta, entries, snapshots, allocated: bytes};
+                const observation = {label, elapsed, renders, appEvents, boxEvents, partyEvents, analyses: delta, entries, snapshots, allocated: bytes};
                 console.log('Slot observation', JSON.stringify(observation));
                 observations.push(observation);
                 results.push({Name: label, Iterations: 1, OpsPerIteration: 1, TotalMs: elapsed, MeanMs: elapsed,

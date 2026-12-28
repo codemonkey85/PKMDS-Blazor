@@ -1,5 +1,7 @@
 @inherits BasePkmdsComponent
 
+@{ RenderObserved?.Invoke(); }
+
 <MudPaper Elevation="0"
           @onclick="@HandleClick"
           title="@(Pokemon is { Species: > 0 } ? GetPokemonTitle() : "Empty slot")"
