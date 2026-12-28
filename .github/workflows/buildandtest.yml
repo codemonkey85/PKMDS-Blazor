@@ -1,169 +1,49 @@
-name: Build and Test
+name: Measure current staging delivery
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ dev ]
-    paths-ignore:
-      - "**.md"
-      - "**.ps1"
-      - ".editorconfig"
-      - "TestFiles/*"
-      - '**/*.gitignore'
-      - '**/*.gitattributes'
-      - '**/*.yml'
-  pull_request:
-    branches: [ main ]
-    types: [opened, synchronize, reopened, ready_for_review]  # Also run when PR is marked ready for review
+    inputs:
+      encoding:
+        description: Expected response to br, gzip
+        type: choice
+        options: [gzip, br]
+        default: gzip
 
-# Least-privilege GITHUB_TOKEN: this workflow only checks out and builds/tests.
+concurrency:
+  group: pkmds-pages-release
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build and Test
+  measure:
+    if: github.ref == 'refs/heads/ci/1475-staging-measurement'
     runs-on: ubuntu-latest
-
-    if: github.event_name != 'push' || github.event.pull_request == null  # Prevents duplicate runs
-
+    timeout-minutes: 20
     steps:
-      # uses GitHub's checkout action to checkout code form the release branch
-      - name: Checkout code
-        uses: actions/checkout@v7.0.1
-
-      - name: Verify published sprite collection
-        run: node tools/sprites/verify-published.mjs
-
-      - name: Test Pages artifact discovery
-        run: node --test tools/tests/wait-for-pages-artifact.test.mjs
-
-      # sets up .NET SDK
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6.1.0
+      - uses: actions/checkout@v7.0.1
         with:
-          global-json-file: ./global.json
-
-      - name: Install WASM workload
-        run: dotnet workload install wasm-tools
-
-      - name: Verify local PKHeX reference selection
-        run: node --test tools/tests/local-pkhex-reference.test.mjs
-
-      - name: Verify Gen V sprite allowlist
-        run: dotnet run tools/sprites/generate-gen5-sprite-paths.cs -- --verify
-
-      - name: Build file-based data tools and check shared formatting
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: codemonkey85/PKMDS-Staging
+          ref: main
+          path: release/wwwroot
+          persist-credentials: false
+      - name: Identify existing build and install browser engines
         run: |
-          for tool in generate-descriptions generate-tm-data report-missing-descriptions scrape-pokemondb-descriptions; do
-            dotnet build "tools/$tool.cs" -c Debug
-          done
-          dotnet format tools/generate-descriptions.cs --no-restore --verify-no-changes --include tools/shared/ToolPaths.cs
-  
-      - name: Restore dependencies
-        run: dotnet restore Pkmds.Web/Pkmds.Web.csproj -p:SelfContained=true
-
-      - name: Publish Web
-        run: dotnet publish Pkmds.Web/Pkmds.Web.csproj --configuration Release --no-restore -o release
-
-      - name: Install browser smoke dependencies
-        working-directory: tools/bench
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-
-      - name: Verify Bank backup recovery in Chromium
-        run: node --test tools/bench/bank-recovery.test.mjs
-
-      - name: Compare fresh and cached slot legality on desktop and mobile viewports
-        run: node tools/bench/run-bench.mjs --label ci-slots --site release/wwwroot --suite slots --runs 1 --compression br
-
-      - name: Measure Bank reads and verify paging in isolated Chromium
-        run: |
-          for suite in bank bank-ui; do
-            node tools/bench/run-bench.mjs --label "ci-$suite" --site release/wwwroot --suite "$suite" --runs 1 --compression br
-            cat "measurements/ci-$suite.md"
-          done
-
-      - name: Verify published description loading in Chromium
-        run: node tools/bench/run-bench.mjs --label ci-descriptions --site release/wwwroot --suite descriptions --runs 1 --compression br --output measurements/ci-descriptions.md
-
-      - name: Verify published .NET browser crypto bridges
-        run: node tools/bench/run-bench.mjs --label ci-crypto --site release/wwwroot --suite crypto --runs 1 --compression br --output measurements/ci-crypto.md
-
-      - name: Upload description browser observations
+          git -C release/wwwroot log -1 --format='%H %s' >> "$GITHUB_STEP_SUMMARY"
+          cd tools/bench
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium webkit
+      - name: Measure the existing build without redeploying
+        env:
+          STAGING_ENCODING: ${{ inputs.encoding }}
+        run: node tools/bench/release-hosted.mjs measure-staging
+      - uses: actions/upload-artifact@v7
         if: always()
-        uses: actions/upload-artifact@v7
         with:
-          name: description-browser-smoke
-          path: |
-            measurements/ci-slots*
-            measurements/ci-bank*
-            measurements/ci-descriptions*
-            measurements/ci-crypto*
-          if-no-files-found: ignore
-
-      - name: Verify service worker assets
-        run: node tools/verify-service-worker-assets.mjs release/wwwroot
-
-      - name: Exercise release checks against two disposable loopback versions
-        timeout-minutes: 12
-        run: |
-          node --test tools/bench/release-delivery.test.mjs
-          (cd tools/bench && npx playwright install --with-deps webkit)
-          dotnet run tools/bench/create-smoke-fixture.cs
-          node tools/stamp-service-worker.mjs release/wwwroot ci-candidate
-          node tools/verify-service-worker-assets.mjs release/wwwroot
-          node tools/bench/release-loopback.mjs
-
-      - name: Measure published editor responsiveness offline
-        timeout-minutes: 10
-        run: node tools/bench/release-loopback.mjs --interactions
-
-      - name: Upload release diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-probes
+          name: staging-delivery-${{ github.run_attempt }}
           path: measurements/release/
           if-no-files-found: ignore
-
-      - name: Publish isolated legalization worker prototype
-        run: dotnet publish tools/legalization-worker/LegalizationWorker.csproj -c Release -o measurements/worker-prototype
-
-      - name: Observe legalization worker in Chromium
-        run: node tools/bench/run-worker-prototype.mjs --site measurements/worker-prototype/wwwroot --runs 1 --output measurements/ci-legalization-worker.json
-
-      - name: Upload legalization worker observations
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: legalization-worker
-          path: measurements/ci-legalization-worker.json
-          if-no-files-found: ignore
-
-      - name: Build Functions
-        run: dotnet build Pkmds.Functions/Pkmds.Functions.csproj --configuration Release
-
-      - name: Check legalization outcome prototype
-        shell: pwsh
-        run: |
-          $project = 'tools/legalization-outcomes/LegalizationOutcomes.csproj'
-          $probe = dotnet build $project -c Debug -p:DefineConstants=VERIFY_EXHAUSTIVENESS 2>&1 | Out-String
-          if ($LASTEXITCODE -eq 0 -or $probe -notmatch 'error CS8509.*ImportedViaHaX' -or $probe -notmatch 'error CS8509.*LegalizationHaX') {
-            throw "Expected missing-case diagnostics for both prototypes: $probe"
-          }
-          dotnet run --project $project -c Release > legalization-outcomes.json
-          if ($LASTEXITCODE -ne 0) { throw 'Legalization outcome prototype failed.' }
-
-      - name: Upload legalization outcome observations
-        uses: actions/upload-artifact@v7
-        with:
-          name: legalization-outcomes
-          path: legalization-outcomes.json
-
-      - name: Run tests
-        run: dotnet test Pkmds.Tests/Pkmds.Tests.csproj --configuration Release
-
-      - name: Test JavaScript behavior
-        run: node --test tools/tests/stamp-service-worker.test.mjs tools/tests/service-worker-sprites.test.mjs tools/tests/sprite-upstream.test.mjs tools/tests/sprite-publication.test.mjs tools/tests/browse-autocomplete.test.mjs tools/tests/razor-control-parser.test.mjs tools/tests/benchmark-isolation.test.mjs tools/tests/browser-support.test.mjs tools/tests/browser-memory.test.mjs tools/tests/worker-client.test.mjs tools/tests/crypto-bridge.test.mjs
