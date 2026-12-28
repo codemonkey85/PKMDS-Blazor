@@ -25,6 +25,7 @@ public partial class MainLayout : IDisposable
     public void Dispose()
     {
         RefreshService.OnAppStateChanged -= StateHasChanged;
+        RefreshService.OnSelectionChanged -= StateHasChanged;
         RefreshService.OnUpdateAvailable -= ShowUpdateMessage;
         RefreshService.OnSystemThemeChanged -= OnSystemPreferenceChanged;
         RefreshService.OnLoadSaveFileFromDrop -= HandleLoadSaveFileFromDrop;
@@ -33,6 +34,7 @@ public partial class MainLayout : IDisposable
     protected override void OnInitialized()
     {
         RefreshService.OnAppStateChanged += StateHasChanged;
+        RefreshService.OnSelectionChanged += StateHasChanged;
         RefreshService.OnUpdateAvailable += ShowUpdateMessage;
         RefreshService.OnSystemThemeChanged += OnSystemPreferenceChanged;
         RefreshService.OnLoadSaveFileFromDrop += HandleLoadSaveFileFromDrop;
@@ -347,8 +349,16 @@ public partial class MainLayout : IDisposable
 
         if (result is { Data: AppSettings updated })
         {
+            var previous = SettingsService.Settings;
             await SettingsService.SaveAsync(updated);
-            RefreshService.Refresh();
+            if (updated == previous with { SpriteStyle = updated.SpriteStyle })
+            {
+                RefreshService.RefreshSprites();
+            }
+            else
+            {
+                RefreshService.Refresh();
+            }
 
             // Re-apply theme from the updated settings
             themeMode = updated.ThemeMode switch
@@ -491,7 +501,7 @@ public partial class MainLayout : IDisposable
         AppState.ShowProgressIndicator = false;
         if (AppState.SaveFile is not null)
         {
-            RefreshService.RefreshBoxAndPartyState();
+            RefreshService.Refresh();
             Snackbar.Add("Backup restored.", Severity.Success);
         }
     }
@@ -680,7 +690,7 @@ public partial class MainLayout : IDisposable
         }
 
         AppState.ShowProgressIndicator = false;
-        RefreshService.RefreshBoxAndPartyState();
+        RefreshService.Refresh();
         Haptics.Success();
     }
 
@@ -926,6 +936,7 @@ public partial class MainLayout : IDisposable
             AppService.EditFormPokemon = pokemon;
             var editedPkm = AppService.EditFormPokemon ?? pokemon;
             AppService.SavePokemon(editedPkm);
+            RefreshService.RefreshSelection();
             Logger.LogInformation("Pokémon imported successfully via selected slot");
 
             var la = new LegalityAnalysis(editedPkm);
@@ -1060,6 +1071,7 @@ public partial class MainLayout : IDisposable
                 AppService.EditFormPokemon = pkm;
                 var editedPkm = AppService.EditFormPokemon ?? pkm;
                 AppService.SavePokemon(editedPkm);
+                RefreshService.RefreshSelection();
                 Logger.LogInformation("Mystery Gift Pokémon placed in slot successfully");
 
                 var la = new LegalityAnalysis(editedPkm);

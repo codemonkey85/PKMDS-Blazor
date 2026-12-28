@@ -49,8 +49,12 @@ public partial class PokemonSlotComponent : IDisposable
 
     private string BundledSpriteVisibility => highResLoaded ? "display:none" : string.Empty;
 
-    public void Dispose() =>
+    public void Dispose()
+    {
         RefreshService.OnAppStateChanged -= RefreshSlot;
+        RefreshService.OnSelectionChanged -= RefreshSelection;
+        RefreshService.OnSpritesChanged -= RefreshSprite;
+    }
 
     /// <summary>Clears the in-memory loaded state; browser image caches are unchanged.</summary>
     public static void ClearSpriteCache() => HighResLoadedUrls.Clear();
@@ -73,6 +77,8 @@ public partial class PokemonSlotComponent : IDisposable
     protected override void OnInitialized()
     {
         RefreshService.OnAppStateChanged += RefreshSlot;
+        RefreshService.OnSelectionChanged += RefreshSelection;
+        RefreshService.OnSpritesChanged += RefreshSprite;
     }
 
     protected override void OnParametersSet()
@@ -124,6 +130,49 @@ public partial class PokemonSlotComponent : IDisposable
 
         highResLoaded = false;
         MarkHighResFailed(url);
+    }
+
+    // Grids materialize new PKM instances and callbacks on every parameter pass.
+    // Compare visible values so a fresh instance or an invisible edit doesn't
+    // rebuild MudPaper. Event handlers still read the latest parameters.
+    private readonly record struct SlotView(
+        string Selection, string Drag, bool Draggable, bool Overview, string Css,
+        string? Sprite, string? HighRes, string? Size, bool Loaded,
+        string? FailedSprite, string? FailedItem, string? Title, string? ItemTitle,
+        string? Item, string? Status, LegalityStatus? Legality,
+        (int Team, bool Locked)? Team, int? Party, bool Alpha, bool Egg, Shiny? Shine);
+
+    private SlotView rendered;
+    private bool hasRendered;
+
+    private SlotView CaptureView()
+    {
+        var occupied = Pokemon is { Species: > 0 };
+        var item = Pokemon is { Species: > 0, IsEgg: false, HeldItem: > 0 };
+        return new(GetClass(), GetDragClass(), IsDraggable(), IsBoxOverview, ImageHelper.GetSpriteCssClass(Pokemon),
+            occupied ? ImageHelper.GetPokemonSpriteFilename(Pokemon) : null, highResUrl,
+            highResUrl is null ? null : GetHiResSizeClass(), highResLoaded, failedOverviewSpritePath, failedOverviewItemPath,
+            occupied ? GetPokemonTitle() : null, item ? GetItemTitle() : null,
+            item ? ImageHelper.GetItemSpriteFilename(Pokemon!.HeldItem, Pokemon.Context) : null,
+            occupied ? GetStatusOverlaySpriteFileName() : null, GetLegalityStatus(),
+            GetBattleTeamInfo(), GetLetsGoPartySlotNumber(), IsAlphaPokemon(), Pokemon?.IsEgg == true,
+            Pokemon is { Species: > 0 } pkm && pkm.GetIsShinySafe() ? ShinyExtensions.GetType(pkm) : null);
+    }
+
+    protected override bool ShouldRender() => !hasRendered || rendered != CaptureView();
+
+    private void RefreshSelection()
+    {
+        if (rendered.Selection != GetClass())
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void RefreshSprite()
+    {
+        UpdateSpriteState();
+        StateHasChanged();
     }
 
     private void RefreshSlot()

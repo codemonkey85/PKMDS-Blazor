@@ -82,7 +82,7 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         AppState.SelectedBoxSlotNumber = null;
         AppState.SelectedPartySlotNumber = null;
         EditFormPokemon = null;
-        RefreshService.Refresh();
+        RefreshService.RefreshSelection();
     }
 
     public void PinBox(int boxNumber)
@@ -92,13 +92,15 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         AppState.SelectedBoxSlotNumber = null;
         AppState.SelectedPartySlotNumber = null;
         EditFormPokemon = null;
-        RefreshService.Refresh();
+        RefreshService.RefreshBoxState();
+        RefreshService.RefreshSelection();
     }
 
     public void UnpinBox()
     {
         AppState.PinnedBoxNumber = null;
-        RefreshService.Refresh();
+        RefreshService.RefreshBoxState();
+        RefreshService.RefreshSelection();
     }
 
     public string GetPokemonSpeciesName(ushort speciesId) => GetSpeciesComboItem(speciesId).Text;
@@ -348,11 +350,12 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         EditFormPokemon = pkm;
 
         HandleNullOrEmptyPokemon();
-        RefreshService.Refresh();
+        RefreshService.RefreshSelection();
     }
 
     public void SetSelectedBoxPokemon(PKM? pkm, int boxNumber, int slotNumber)
     {
+        var changedBox = AppState.BoxEdit?.CurrentBox != boxNumber || AppState.PinnedBoxNumber is not null;
         AppState.PinnedBoxNumber = null;
         AppState.SelectedPartySlotNumber = null;
 
@@ -364,15 +367,20 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         {
             boxEdit.LoadBox(boxNumber);
             saveFile.CurrentBox = boxEdit.CurrentBox;
+            if (changedBox) RefreshService.RefreshBoxState();
         }
 
         HandleNullOrEmptyPokemon();
-        RefreshService.Refresh();
+        RefreshService.RefreshSelection();
     }
 
     public void SetSelectedPartyPokemon(PKM? pkm, int slotNumber)
     {
-        AppState.PinnedBoxNumber = null;
+        if (AppState.PinnedBoxNumber is not null)
+        {
+            AppState.PinnedBoxNumber = null;
+            RefreshService.RefreshBoxState();
+        }
         AppState.SelectedBoxNumber = null;
         AppState.SelectedBoxSlotNumber = null;
 
@@ -380,7 +388,7 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         EditFormPokemon = pkm;
 
         HandleNullOrEmptyPokemon();
-        RefreshService.Refresh();
+        RefreshService.RefreshSelection();
     }
 
     public void DeletePokemon(int partySlotNumber)
@@ -428,6 +436,7 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         EditFormPokemon = null;
 
         RefreshService.RefreshPartyState();
+        RefreshService.RefreshSelection();
     }
 
     public void DeletePokemon(int boxNumber, int boxSlotNumber)
@@ -446,6 +455,7 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         EditFormPokemon = null;
 
         RefreshService.RefreshBoxState();
+        RefreshService.RefreshSelection();
     }
 
     public string ExportPokemonAsShowdown(PKM? pkm) => pkm is null
@@ -1994,7 +2004,6 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
 
         SaveTeamSlots(sav);
         RefreshService.RefreshBoxState();
-        RefreshService.Refresh();
     }
 
     public void ClearAllBattleTeams()
@@ -2026,7 +2035,6 @@ public class AppService(IAppState appState, IRefreshService refreshService, ILeg
         }
 
         RefreshService.RefreshBoxState();
-        RefreshService.Refresh();
     }
 
     public void UnlockAllBattleTeams()

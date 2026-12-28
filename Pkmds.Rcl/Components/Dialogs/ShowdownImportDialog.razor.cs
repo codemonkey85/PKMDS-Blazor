@@ -268,6 +268,7 @@ public partial class ShowdownImportDialog
         if (converted.Count <= emptySlots)
         {
             // Enough empty slots — just fill them.
+            using var batch = RefreshService.BatchStorageChanges();
             var placed = 0;
             foreach (var pkm in converted)
             {
@@ -307,6 +308,7 @@ public partial class ShowdownImportDialog
 
     private void ImportToBox(List<PKM> converted, int conversionFailed, int skippedImpossible, int illegalAmongConverted)
     {
+        using var batch = RefreshService.BatchStorageChanges();
         var placed = 0;
         foreach (var pkm in converted)
         {
@@ -316,7 +318,6 @@ public partial class ShowdownImportDialog
             }
         }
 
-        RefreshService.RefreshBoxState();
         ReportResult(placed, conversionFailed + (converted.Count - placed), skippedImpossible, illegalAmongConverted);
         MudDialog?.Close();
     }

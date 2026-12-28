@@ -38,8 +38,11 @@ public partial class MainTab : IDisposable
         Pokemon is { IsEgg: false } &&
         AppService.GetDirectEvolutions(Pokemon).Count > 0;
 
-    public void Dispose() =>
+    public void Dispose()
+    {
         RefreshService.OnAppStateChanged -= Refresh;
+        RefreshService.OnSpritesChanged -= Refresh;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -149,8 +152,11 @@ public partial class MainTab : IDisposable
             ? ImageHelper.GetPokemonSpriteFilenameForForm((ushort)Species.Vivillon, Pokemon.Context, Pokemon.Form)
             : ImageHelper.GetPokemonSpriteFilename(Pokemon);
 
-    protected override void OnInitialized() =>
+    protected override void OnInitialized()
+    {
         RefreshService.OnAppStateChanged += Refresh;
+        RefreshService.OnSpritesChanged += Refresh;
+    }
 
     private void Refresh() => StateHasChanged();
 

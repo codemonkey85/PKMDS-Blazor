@@ -38,7 +38,7 @@ public partial class SaveFileComponent : RefreshAwareComponent
         saveFile.CurrentSlot = profile;
         AppState.BoxEdit?.LoadBox(saveFile.CurrentBox);
         AppService.ClearSelection();
-        RefreshService.RefreshBoxAndPartyState();
+        RefreshService.Refresh();
     }
 
     private void JumpToPartyBox() => activeTabIndex = 0;

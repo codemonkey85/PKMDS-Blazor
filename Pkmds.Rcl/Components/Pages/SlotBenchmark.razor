@@ -34,6 +34,10 @@ else if (fixture is not null)
     private int broad;
     private int boxes;
     private int parties;
+    private int selections;
+    private int sprites;
+    private void SelectionChanged() => selections++;
+    private void SpritesChanged() => sprites++;
 
     private void Rendered() => renders++;
     private void AppChanged() => broad++;
@@ -73,6 +77,8 @@ else if (fixture is not null)
             RefreshService.OnAppStateChanged += AppChanged;
             RefreshService.OnBoxStateChanged += BoxChanged;
             RefreshService.OnPartyStateChanged += PartyChanged;
+            RefreshService.OnSelectionChanged += SelectionChanged;
+            RefreshService.OnSpritesChanged += SpritesChanged;
             ParseSettings.InitFromSaveFileData(fixture);
             AppState.SaveFile = fixture;
             Cache.Enabled = !Uncached;
@@ -88,7 +94,7 @@ else if (fixture is not null)
     private void Sample()
     {
         var cache = Cache;
-        sample = $"{cache.Analyses},{cache.Count},{cache.SnapshotBytes},{GC.GetTotalAllocatedBytes(true)},{AppState.BoxEdit!.CurrentBox},{AppState.SelectedBoxSlotNumber},{renders},{broad},{boxes},{parties}";
+        sample = $"{cache.Analyses},{cache.Count},{cache.SnapshotBytes},{GC.GetTotalAllocatedBytes(true)},{AppState.BoxEdit!.CurrentBox},{AppState.SelectedBoxSlotNumber},{renders},{broad},{boxes},{parties},{selections},{sprites}";
     }
 
     private void MeasureMemory()
@@ -115,7 +121,7 @@ else if (fixture is not null)
     private void ChangeStyle()
     {
         AppState.SpriteStyle = AppState.SpriteStyle == SpriteStyle.Home ? SpriteStyle.Game : SpriteStyle.Home;
-        RefreshService.Refresh();
+        RefreshService.RefreshSprites();
     }
 
     private void Edit()
@@ -135,6 +141,8 @@ else if (fixture is not null)
         RefreshService.OnAppStateChanged -= AppChanged;
         RefreshService.OnBoxStateChanged -= BoxChanged;
         RefreshService.OnPartyStateChanged -= PartyChanged;
+        RefreshService.OnSelectionChanged -= SelectionChanged;
+        RefreshService.OnSpritesChanged -= SpritesChanged;
         if (fixture is not null && ReferenceEquals(AppState.SaveFile, fixture))
         {
             AppState.SpriteStyle = originalStyle;

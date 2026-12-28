@@ -11,6 +11,15 @@ public interface IRefreshService
     /// </summary>
     event Action? OnAppStateChanged;
 
+    // Hosts without scoped notifications retain the general refresh path.
+    event Action? OnSelectionChanged { add { } remove { } }
+    event Action? OnSpritesChanged { add { } remove { } }
+    void RefreshSelection() => Refresh();
+    void RefreshSprites() => Refresh();
+
+    /// <summary>Coalesce storage notifications during a synchronous series of writes.</summary>
+    IDisposable? BatchStorageChanges() => null;
+
     /// <summary>
     /// Event triggered when box data changes (e.g., Pokémon moved, edited, or deleted in boxes).
     /// </summary>

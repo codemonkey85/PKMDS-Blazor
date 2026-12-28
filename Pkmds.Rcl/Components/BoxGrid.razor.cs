@@ -2,6 +2,8 @@ namespace Pkmds.Rcl.Components;
 
 public partial class BoxGrid : RefreshAwareComponent
 {
+    protected override RefreshEvents SubscribeTo => RefreshEvents.AppState | RefreshEvents.BoxState;
+
     [Parameter]
     [EditorRequired]
     public int BoxNumber { get; set; }

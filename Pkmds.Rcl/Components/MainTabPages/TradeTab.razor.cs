@@ -2,6 +2,8 @@ namespace Pkmds.Rcl.Components.MainTabPages;
 
 public partial class TradeTab : RefreshAwareComponent
 {
+    protected override RefreshEvents SubscribeTo => RefreshEvents.All;
+
     private bool isLoading;
 
     // Preserve the slot-B ZIP context so Export Slot B can replace the inner save

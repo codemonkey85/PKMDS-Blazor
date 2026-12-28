@@ -13,7 +13,21 @@ public class RefreshService : IRefreshService
     // trimmer can't see references to them and strips them under TrimMode=full.
     // Root them via [DynamicDependency] on the ctor (which DI calls).
     [DynamicDependency(nameof(ShowUpdateMessage), typeof(RefreshService))]
-    public RefreshService() => Instance = this; // Set the singleton instance for JS interop
+    public RefreshService(IAppState state)
+    {
+        appState = state;
+        Instance = this;
+    }
+
+    private readonly IAppState appState;
+    private int batchDepth;
+    private bool pendingBox;
+    private bool pendingParty;
+
+    public event Action? OnSelectionChanged;
+    public event Action? OnSpritesChanged;
+    public void RefreshSelection() => OnSelectionChanged?.Invoke();
+    public void RefreshSprites() => OnSpritesChanged?.Invoke();
 
     /// <summary>
     /// Static singleton instance used by JavaScript to invoke update notifications.
@@ -57,28 +71,53 @@ public class RefreshService : IRefreshService
     public void Refresh() => OnAppStateChanged?.Invoke();
 
     /// <inheritdoc />
-    public void RefreshBoxState()
+    public void RefreshBoxState() => StorageChanged(true, false);
+
+    public void RefreshPartyState() => StorageChanged(false, true);
+
+    public void RefreshBoxAndPartyState() => StorageChanged(true, true);
+
+    public IDisposable BatchStorageChanges()
     {
-        OnBoxStateChanged?.Invoke();
-        // Also trigger general app state change for components that only subscribe to OnAppStateChanged
-        Refresh();
+        batchDepth++;
+        return new Batch(this);
     }
 
-    /// <inheritdoc />
-    public void RefreshPartyState()
+    private sealed class Batch(RefreshService service) : IDisposable
     {
-        OnPartyStateChanged?.Invoke();
-        // Also trigger general app state change for components that only subscribe to OnAppStateChanged
-        Refresh();
+        private bool disposed;
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            if (--service.batchDepth == 0)
+            {
+                service.Flush();
+            }
+        }
     }
 
-    /// <inheritdoc />
-    public void RefreshBoxAndPartyState()
+    private void StorageChanged(bool box, bool party)
     {
-        OnBoxStateChanged?.Invoke();
-        OnPartyStateChanged?.Invoke();
-        // Trigger general app state change once for both events
-        Refresh();
+        // Let's Go party members point into storage, so either kind of
+        // write can affect both grids.
+        var linked = appState.SaveFile is SAV7b;
+        pendingBox |= box || linked;
+        pendingParty |= party || linked;
+        if (batchDepth == 0)
+        {
+            Flush();
+        }
+    }
+
+    private void Flush()
+    {
+        var box = pendingBox;
+        var party = pendingParty;
+        pendingBox = pendingParty = false;
+        if (box) OnBoxStateChanged?.Invoke();
+        if (party) OnPartyStateChanged?.Invoke();
     }
 
     /// <inheritdoc />
