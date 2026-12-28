@@ -107,7 +107,7 @@ async function offline(page, cache) {
 export async function fresh(origin, release) {
     for (const engine of [chromium, webkit]) {
         await session(engine, origin, 'fresh', async (page, report) => {
-            await controlled(page, release.cache);
+            await controlled(page, release.cache, true);
             const start = performance.now();
             await page.reload({waitUntil: 'domcontentloaded'});
             await page.locator(welcome).waitFor();

@@ -4,7 +4,7 @@
     <div class="flex flex-wrap items-center gap-2">
         <div class="flex-1 min-w-0">
             <MudText Typo="@Typo.subtitle2">@Run.Target</MudText>
-            <span role="status" data-cancelling="@(Stopping ? "true" : "false")">
+            <span role="status" data-completed="@Run.Completed" data-cancelling="@(Stopping ? "true" : "false")">
                 @(Stopping ? "Cancelling…" : Run.Status)
             </span>
         </div>

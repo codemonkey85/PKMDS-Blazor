@@ -11,7 +11,24 @@ const difficult = 'Latios @ Life Orb\nAbility: Levitate\nTimid Nature\n- Draco M
 async function observe(page, start, label, cancel = false) {
     await start.evaluate((button, cancel) => {
         const started = performance.now();
-        const data = window.observation = {started, gap: 0, cancel: null, ack: null};
+        const data = window.observation = {started, gap: 0, cancel: null, ack: null, items: []};
+        // Measure rendered item boundaries, including UI overhead. A mutation
+        // callback can cancel at the transition before the next timer resumes.
+        let previous = null;
+        const observer = new MutationObserver(() => {
+            const current = document.querySelector('[data-completed]')?.dataset.completed;
+            if (current == null || current === previous) return;
+            previous = current;
+            const now = performance.now();
+            data.items.push(now - started);
+            if (cancel === 'between' && current === '1' && data.cancel === null) {
+                data.cancel = now;
+                document.querySelector('[title="Cancel legalization"]').click();
+            }
+        });
+        observer.observe(document.body, {subtree: true, childList: true, attributes: true,
+            attributeFilter: ['data-completed']});
+        data.disconnect = () => observer.disconnect();
         let last = started;
         function frame() {
             const now = performance.now();
@@ -19,7 +36,7 @@ async function observe(page, start, label, cancel = false) {
             last = now;
             if (data.done) return;
             const stop = document.querySelector('[title="Cancel legalization"]');
-            if (cancel && stop && data.cancel === null && now - started >= 60) {
+            if (cancel === true && stop && data.cancel === null && now - started >= 60) {
                 data.cancel = now;
                 stop.click();
             }
@@ -37,7 +54,11 @@ async function observe(page, start, label, cancel = false) {
     const inputRoundTrip = performance.now() - sent;
     if (label.startsWith('box')) {
         // Wait for completion even if a fast job finished before the first frame.
-        await page.getByText(/(Legalization cancelled|Processed \d+ Pokémon)/).first().waitFor();
+        const message = cancel === 'between' ? /Legalization cancelled \(1\// :
+            cancel ? /Legalization cancelled/ : /Processed \d+ Pokémon/;
+        await page.getByText(message).first().waitFor();
+        await page.locator('[title="Cancel legalization"]').waitFor({state: 'detached'});
+        if (cancel) await start.waitFor();
     } else {
         await page.getByText('Import Target', {exact: true}).first().waitFor();
     }
@@ -46,10 +67,17 @@ async function observe(page, start, label, cancel = false) {
         const end = performance.now();
         await new Promise(resolve => requestAnimationFrame(resolve));
         data.done = true;
+        data.disconnect();
         return {total: end - data.started, maxFrameGap: data.gap,
+            itemMs: data.items.map((time, i) => (data.items[i + 1] ?? end - data.started) - time),
             cancelAck: data.ack === null ? null : data.ack - data.cancel,
             cancelStop: data.cancel === null ? null : end - data.cancel};
     });
+    if (cancel) assert.ok(result.cancelStop !== null && result.cancelAck !== null);
+    if (label === 'box-complete') {
+        assert.equal(result.itemMs.length, 3);
+        result.maxObservedOverrunMs = Math.max(0, ...result.itemMs.map(ms => ms - 3000));
+    }
     console.log('Editor observation', JSON.stringify({label, inputRoundTrip, ...result}));
     return {label, inputRoundTrip, ...result};
 }
@@ -88,6 +116,8 @@ export async function interactions(origin) {
             report.samples.push(await observe(page, legalize, 'box-cancel', true));
             await load();
             report.samples.push(await observe(page, legalize, 'box-complete'));
+            await load();
+            report.samples.push(await observe(page, legalize, 'box-between', 'between'));
         });
     }
 }
