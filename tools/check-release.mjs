@@ -8,7 +8,7 @@ function ignored(path) {
         /\.(md|ps1|yml)$/.test(path) ||
         /\.(gitignore|gitattributes)$/.test(path) ||
         /^TestFiles\/[^/]+$/.test(path) ||
-        ['.editorconfig', 'tools/staging-brotli.mjs', 'tools/tests/staging-brotli.test.mjs'].includes(path)
+        ['.editorconfig', 'tools/pages-brotli.mjs', 'tools/tests/pages-brotli.test.mjs'].includes(path)
     );
 }
 

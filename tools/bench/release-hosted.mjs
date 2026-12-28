@@ -8,7 +8,7 @@ const target = process.argv[2];
 assert.ok(['staging', 'production', 'measure-staging'].includes(target));
 const staging = target !== 'production';
 const origin = staging ? 'https://staging.pkmds.app' : 'https://pkmds.app';
-const encoding = staging ? process.env.STAGING_ENCODING : 'gzip';
+const encoding = staging ? process.env.STAGING_ENCODING : process.env.PRODUCTION_ENCODING;
 assert.ok(['gzip', 'br'].includes(encoding));
 const release = await releaseAt('release/wwwroot');
 const directory = 'measurements/release';

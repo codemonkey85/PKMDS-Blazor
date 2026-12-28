@@ -23,10 +23,10 @@ test('accepts current main and later changes excluded from the deployment trigge
     });
     const ignored = [...main.matchAll(/^      - ["'](.+)["']$/gm)].map(match => match[1]);
     assert.deepEqual(ignored, ['**.md', '**.ps1', '.editorconfig', 'TestFiles/*',
-        'tools/staging-brotli.mjs', 'tools/tests/staging-brotli.test.mjs',
+        'tools/pages-brotli.mjs', 'tools/tests/pages-brotli.test.mjs',
         '**/*.gitignore', '**/*.gitattributes', '**/*.yml']);
     compare(['README.md', 'docs/start.md', '.github/workflows/main.yml', 'TestFiles/sample',
-        'tools/tests/staging-brotli.test.mjs', 'tools/staging-brotli.mjs', 'build.ps1',
+        'tools/tests/pages-brotli.test.mjs', 'tools/pages-brotli.mjs', 'build.ps1',
         '.editorconfig', 'dir/.gitignore', '.gitattributes', 'templates/dotnet.gitignore', 'a.gitattributes'].map(filename => ({filename})));
 });
 

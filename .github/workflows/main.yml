@@ -14,9 +14,9 @@ on:
       - "**.ps1"
       - ".editorconfig"
       - "TestFiles/*"
-      # This prototype is deployed manually to staging only.
-      - "tools/staging-brotli.mjs"
-      - "tools/tests/staging-brotli.test.mjs"
+      # Workers are uploaded independently of the Pages artifact.
+      - "tools/pages-brotli.mjs"
+      - "tools/tests/pages-brotli.test.mjs"
       - '**/*.gitignore'
       - '**/*.gitattributes'
       - '**/*.yml'
@@ -172,6 +172,8 @@ jobs:
         with:
           artifact_name: ${{ needs.publish.outputs.name }}
       - name: Verify production delivery and fresh installs
+        env:
+          PRODUCTION_ENCODING: ${{ vars.PRODUCTION_ENCODING || 'gzip' }}
         run: node tools/bench/release-hosted.mjs production
       - uses: actions/upload-artifact@v7
         if: always()

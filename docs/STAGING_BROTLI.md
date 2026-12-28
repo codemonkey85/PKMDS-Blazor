@@ -1,8 +1,7 @@
 # Staging Brotli experiment (#1475)
 
 The test uses the [same Pages build](https://github.com/codemonkey85/PKMDS-Staging/commit/b912d62f9dbfe49137d6a4d777f3ed684a87f723)
-at `staging.pkmds.app` throughout. Production remains on GitHub Pages without
-the proxy. Do not reuse staging routes for production.
+at `staging.pkmds.app` throughout. Production used direct GitHub Pages during these measurements. Do not reuse staging routes for production.
 
 ## Response body sizes
 
@@ -129,8 +128,8 @@ a latency improvement or predict results on installed Safari.
   rule `pkmds_staging_disable_rum` sets `disable_rum` to true. The navigation
   response and both generic request variants now match the published file.
   Keep the shell hash check.
-- The [Worker module](../tools/staging-brotli.mjs) has no bindings, preview
-  hostname or workers.dev endpoint. The four HTTPS routes use
+- The [Worker module](../tools/pages-brotli.mjs) defaults to staging when
+  the hostname binding is absent. Keep preview URLs and workers.dev disabled. The four HTTPS routes use
   `staging.pkmds.app/_framework/` plus each assembly name above and `.*`.
   Check that every route is **Fail open** in the dashboard after creation.
   In this experiment new routes defaulted to blocking on quota exhaustion.
@@ -152,16 +151,41 @@ a latency improvement or predict results on installed Safari.
 
 ## Deployment and rollback
 
-Keep the staging environment's `STAGING_ENCODING` set to `br` only while
-testing the proxy and rules. Repeat **Measure current staging delivery** from
-[the release runbook](RELEASE_STAGING.md) before and after each change.
-Require valid TLS, unchanged HTML, both browser engines, the prior-version
-upgrade and real installed Safari checks. Do not switch production DNS
-without a separate decision. Any future rollout must keep the production
-origin, disclose the quota risk and update the production encoding check.
+Use separate Cloudflare Free Workers for staging and production. Each uses
+the same module with a different exact hostname. Keep GitHub Pages as the
+origin, HTTPS enforced and the app origin unchanged. Do not switch nameservers
+or modify the sprite host. Retain the staged device, upgrade and integrity
+checks above before a production rollout.
 
-To back out the Worker, remove only the four staging routes. The Brotli
-rule remains the fallback. To return to the production baseline, restore
-DNS-only mode on the staging CNAME, reset `STAGING_ENCODING` to `gzip`
-and check the unchanged build after DNS propagation. Do not touch other
-zone records or browser storage.
+1. Start from a successful release with matching production and staging
+   stamps. Record the four DNS-only apex A records and their TTL. Check
+   the origin certificate, Cloudflare edge certificate and HTTPS mode.
+   Keep the production release expectation at `gzip` until cutover.
+2. Upload the reviewed module as `pkmds-production-brotli` with the plain
+   text binding `PKMDS_HOST=pkmds.app`. Add the four routes above on the
+   exact apex hostname under HTTPS. Check **Fail open** on each route
+   before sending traffic. Keep the staging Worker and routes separate.
+3. Apply the exact-host equivalents of the staging origin TTL, mutable
+   shell bypass, WASM compression and automatic beacon exclusion rules.
+   Check the four original A targets again before toggling their proxy
+   state. Avoid overlapping releases during the switch.
+4. Set the repository variable `PRODUCTION_ENCODING` to `br`. Verify the
+   new edge and public hostname, including the navigation HTML, original
+   service worker stamp, four Worker markers, MIME types, decoded hashes,
+   conditional responses and gzip and identity fallbacks. Run **Measure
+   current staging delivery** on main with `verify_production` selected.
+   Confirm fresh installs and offline reloads in both browsers. Check the
+   route quota after rollout and investigate missing Worker markers even
+   when dynamic Brotli still passes the encoding check.
+
+For a bad Worker, remove only its four production routes. The compression
+rule can still serve dynamic Brotli. For an edge or integrity failure,
+restore the four original apex A records to DNS-only, retaining their
+targets and TTL. Set `PRODUCTION_ENCODING` to `gzip` and verify the same
+release again after propagation. Retire only production-specific rules
+and the production Worker once requests have drained. Leave staging and
+browser storage untouched.
+
+To revert staging independently, remove only the staging routes, restore
+DNS-only mode on its CNAME and set the staging environment variable
+`STAGING_ENCODING` to `gzip`. Check the unchanged build after propagation.
