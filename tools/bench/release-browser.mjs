@@ -60,6 +60,9 @@ async function session(engine, origin, label, run) {
 }
 
 async function controlled(page, cache, requireLease = false) {
+    // controllerchange can fire from clients.claim() before the activate
+    // event's waitUntil promise settles. Wait for the actual controller.
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', null, {timeout});
     const release = await page.evaluate(async () => {
         const sw = navigator.serviceWorker.controller;
         const names = (await caches.keys()).filter(key => key.startsWith('offline-cache-'));
