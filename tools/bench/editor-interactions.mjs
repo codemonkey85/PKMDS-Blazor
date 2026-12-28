@@ -11,7 +11,7 @@ const difficult = 'Latios @ Life Orb\nAbility: Levitate\nTimid Nature\n- Draco M
 async function observe(page, start, label, cancel = false) {
     await start.evaluate((button, cancel) => {
         const started = performance.now();
-        const data = window.observation = {started, gap: 0, input: null, cancel: null, ack: null};
+        const data = window.observation = {started, gap: 0, cancel: null, ack: null};
         let last = started;
         function frame() {
             const now = performance.now();
@@ -30,14 +30,16 @@ async function observe(page, start, label, cancel = false) {
         requestAnimationFrame(frame);
         button.click();
     }, cancel);
+    // Send during the operation after its initial yield.
+    await new Promise(resolve => setTimeout(resolve, 16));
     const sent = performance.now();
     await page.keyboard.press('Shift');
     const inputRoundTrip = performance.now() - sent;
     if (label.startsWith('box')) {
-        await page.locator('[title="Cancel legalization"]').waitFor({state: 'detached'});
-        await page.getByText(/^(Legalization cancelled|Processed \d+ Pokémon)/).first().waitFor();
+        // Wait for completion even if a fast job finished before the first frame.
+        await page.getByText(/(Legalization cancelled|Processed \d+ Pokémon)/).first().waitFor();
     } else {
-        await page.getByText(/^Preview —/).first().waitFor();
+        await page.getByText('Import Target', {exact: true}).first().waitFor();
     }
     const result = await page.evaluate(async () => {
         const data = window.observation;
