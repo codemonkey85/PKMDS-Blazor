@@ -90,6 +90,23 @@ public class ScopedRefreshTests
         refresh.RefreshBoxState();
     }
 
+    [Fact]
+    public async Task LetsGoPartyChangesRefreshLinkedBoxBadges()
+    {
+        var (save, state, _, _) = BunitTestHelpers.LoadSave("Lets-Go-Pikachu-All-Pokemon.bin");
+        var storage = ((SAV7b)save).Storage;
+        var refresh = new RefreshService(state);
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        var grid = ctx.Render<LetsGoBoxGrid>();
+        var count = grid.FindAll("[title^='Party Slot ']").Count;
+        count.Should().BeGreaterThan(1);
+
+        storage.ClearPartySlot(0).Should().BeTrue();
+        await grid.InvokeAsync(refresh.RefreshPartyState);
+        grid.FindAll("[title^='Party Slot ']").Count.Should().Be(count - 1);
+    }
+
     private static List<string> Observe(IRefreshService service)
     {
         var events = new List<string>();
