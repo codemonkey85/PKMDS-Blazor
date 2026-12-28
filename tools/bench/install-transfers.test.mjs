@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {marker, summarize} from './install-transfers.mjs';
+import {createHash} from 'node:crypto';
+import {marker, summarize, verifyNavigation} from './install-transfers.mjs';
 
 const host = 'staging.pkmds.app';
 const path = '/_framework/PKHeX.Core.a.wasm';
@@ -51,4 +52,12 @@ test('rejects missing boundaries, unmeasured assemblies and incomplete responses
     assert.throws(() => run([end]), /Missing assembly/);
     assert.throws(() => run([send(1, 1, path), response(1, 1, 200, ['content-length: 50']),
         data(1, 1, 42), end]), /Incomplete response/);
+});
+
+test('rejects stale navigation HTML even when the installed cache matches', async () => {
+    const origin = 'https://' + host;
+    const hash = 'sha256-' + createHash('sha256').update('published').digest('base64');
+    const navigation = html => ({status: () => 200, url: () => origin + '/', body: async () => Buffer.from(html)});
+    await verifyNavigation(navigation('published'), origin, hash);
+    await assert.rejects(verifyNavigation(navigation('previous'), origin, hash), /Navigation HTML/);
 });

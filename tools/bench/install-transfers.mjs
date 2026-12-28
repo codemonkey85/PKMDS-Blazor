@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+
+// The installed service worker can be newer than the document that booted.
+export async function verifyNavigation(response, origin, expectedHash) {
+    assert.equal(response?.status(), 200);
+    assert.equal(response.url(), origin + '/');
+    const bytes = await response.body();
+    assert.equal('sha256-' + createHash('sha256').update(bytes).digest('base64'), expectedHash,
+        'Navigation HTML differs from the published release');
+}
 
 // Count payload at the HTTP/2 stream, before browser caching, decompression
 // or service worker delivery. A 304 can produce a browser response with a

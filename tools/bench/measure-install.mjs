@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {releaseAt} from './release-delivery.mjs';
 import {releaseProxy} from './release-proxy.mjs';
-import {marker, summarize} from './install-transfers.mjs';
+import {marker, summarize, verifyNavigation} from './install-transfers.mjs';
 import {within} from './release-storage.mjs';
 
 const release = await releaseAt('release/wwwroot');
@@ -18,7 +18,7 @@ async function edit(context, origin) {
     const page = await context.newPage();
     page.setDefaultTimeout(120000);
     const start = performance.now();
-    await page.goto(origin, {waitUntil: 'domcontentloaded'});
+    const navigation = await page.goto(origin, {waitUntil: 'domcontentloaded'});
     const input = page.locator('.welcome-empty-state input[type=file]').first();
     await input.waitFor({state: 'attached'});
     const welcomeMs = Math.round(performance.now() - start);
@@ -40,7 +40,9 @@ async function edit(context, origin) {
         return (await caches.keys()).filter(name => name.startsWith('offline-cache-'));
     }), 120000, 'offline installation');
     assert.deepEqual(cache, [release.cache], 'Expected the same deployed build on both hosts');
-    return {page, timing: {welcomeMs, editMs, readyMs: Math.round(performance.now() - start)}};
+    const readyMs = Math.round(performance.now() - start);
+    await verifyNavigation(navigation, origin, release.shell.get('/'));
+    return {page, timing: {welcomeMs, editMs, readyMs}};
 }
 
 async function sample(host) {

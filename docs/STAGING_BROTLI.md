@@ -70,7 +70,9 @@ starts a new browser with a fresh profile, loads a synthetic save and
 changes Trainer Money. It opens a second tab in the installed profile
 for the warm measurement. The clock starts at navigation and includes
 Playwright interactions through the first edit and blur. The probe also
-returns to Trainer to confirm the value persisted. The ordinary delivery
+returns to Trainer to confirm the value persisted. Both navigation bodies
+must match the published HTML, and both installed caches must match
+the expected release. The ordinary delivery
 checks and the synthetic upgrade remain separate.
 
 The comparison uses Chromium's [HTTP/2 stream events](https://github.com/chromium/chromium/blob/main/net/spdy/spdy_session.cc)
@@ -88,7 +90,10 @@ the Worker, including 304s, when budgeting quota.
 
 [Chromium 161 on one Linux runner](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52316477993)
 gave the following medians across four samples per host. Every edit
-survived switching away from the Trainer tab and back.
+survived switching away from the Trainer tab and back. This run verified
+the installed cache and preceded the in-probe navigation hash check. The
+[release workflow](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52232599532)
+verified both hosts' HTML independently.
 
 | Host | Cold body bytes | Cold first edit | Warm body bytes | Warm first edit |
 | --- | ---: | ---: | ---: | ---: |
