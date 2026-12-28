@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {request} from 'node:http';
+import {once} from 'node:events';
+import {releaseProxy} from './release-proxy.mjs';
 import {test} from 'node:test';
 import {brotliCompressSync, gzipSync} from 'node:zlib';
 import {checkResponse} from './release-delivery.mjs';
@@ -25,5 +28,22 @@ test('fails closed on a stale shell, wrong encoding, MIME, or missing cache vari
     assert.throws(() => check({'content-type': 'text/html'}));
     assert.throws(() => check({vary: 'Cookie'}));
     assert.throws(() => check({'cache-control': 'no-store'}));
+    assert.throws(() => check({'content-type': 'application/wasm-bogus'}));
+    assert.throws(() => check({vary: 'X-Accept-Encoding'}));
+    check({'content-type': 'Application/WASM; charset=binary', vary: 'Origin, ACCEPT-Encoding'});
+    for (const policy of ['max-age=0, s-maxage=31536000', 'max-age=0, max-age=86400', 'max-age=0oops']) {
+        assert.throws(() => check({'cache-control': policy}, false));
+    }
+    check({'cache-control': 'max-age=0, s-maxage=600'}, false);
     check({}, false);
+});
+
+test('the browser proxy refuses off-site worker tunnels', async t => {
+    const boundary = await releaseProxy('https://staging.pkmds.app');
+    t.after(boundary.close);
+    const req = request(boundary.proxy.server, {method: 'CONNECT', path: 'sprites.pkmds.app:443'});
+    req.end();
+    const [response, socket] = await once(req, 'connect');
+    socket.destroy();
+    assert.equal(response.statusCode, 403);
 });

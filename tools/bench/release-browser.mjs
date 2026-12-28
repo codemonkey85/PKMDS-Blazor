@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium, webkit} from 'playwright';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {releaseProxy} from './release-proxy.mjs';
 
 const timeout = 120000;
 const welcome = '.welcome-empty-state';
@@ -8,7 +9,18 @@ const diagnostics = 'measurements/release';
 
 async function session(engine, origin, label, run) {
     await mkdir(diagnostics, {recursive: true});
-    const browser = await engine.launch();
+    const boundary = await releaseProxy(origin);
+    let browser;
+    try {
+        browser = await engine.launch({proxy: boundary.proxy});
+        await probe(browser, engine, origin, label, run);
+    } finally {
+        boundary.close();
+        await browser?.close();
+    }
+}
+
+async function probe(browser, engine, origin, label, run) {
     const name = label + '-' + engine.name();
     const errors = [];
     const events = [];
@@ -54,7 +66,6 @@ async function session(engine, origin, label, run) {
         report.failure = String(error);
         throw error;
     } finally {
-        await browser.close();
         await writeFile(diagnostics + '/' + name + '.json', JSON.stringify(report, null, 2));
     }
 }

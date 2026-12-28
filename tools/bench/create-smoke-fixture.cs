@@ -22,7 +22,7 @@ var pokemon = new PK7
     OriginalTrainerName = save.OT,
 };
 pokemon.RefreshChecksum();
-save.SetBoxSlotAtIndex(pokemon, 0, 0);
+// Keep the editor empty so it doesn't request a hosted sprite.
 // PKHeX.Core's blank Gen 7 constructor omits the footer marker used by
 // SaveUtil. Match ApplicationBenchmarkFixtures.CreateSave.
 "FEEB"u8.CopyTo(save.Data[^0x1F0..]);

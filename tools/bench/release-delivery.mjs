@@ -46,13 +46,25 @@ export function checkResponse(response, expectedHash, encoding, wasm) {
     const actual = headers['content-encoding'] ?? 'identity';
     assert.equal(actual, encoding);
     const cache = headers['cache-control'] ?? '';
-    const age = Number(cache.match(/\bmax-age=(\d+)/i)?.[1]);
+    const directives = cache.toLowerCase().split(',').map(value => value.trim());
+    function seconds(key) {
+        const values = directives.filter(token => token.split('=', 1)[0].trim() === key);
+        if (!values.length) return undefined;
+        assert.equal(values.length, 1, 'Duplicate ' + key);
+        const match = values[0].match(/^[\w-]+\s*=\s*(\d+)$/);
+        assert.ok(match, 'Invalid ' + key);
+        return Number(match[1]);
+    }
+    const age = seconds('max-age');
+    const shared = seconds('s-maxage');
     if (wasm) {
-        assert.match(headers['content-type'] ?? '', /^application\/wasm\b/i);
-        assert.match(headers.vary ?? '', /\baccept-encoding\b/i);
-        assert.ok(age > 0 && !/no-store/i.test(cache), 'Expected cacheable assembly');
+        assert.equal(headers['content-type']?.split(';', 1)[0].trim().toLowerCase(), 'application/wasm');
+        assert.ok(headers.vary?.split(',').some(token => token.trim().toLowerCase() === 'accept-encoding'));
+        assert.ok(age > 0 && !directives.includes('no-store'), 'Expected cacheable assembly');
     } else {
-        assert.ok(!/immutable/i.test(cache) && (age <= 600 || /no-cache|no-store/i.test(cache)), 'Stale shell policy: ' + cache);
+        const revalidate = directives.includes('no-cache') || directives.includes('no-store');
+        assert.ok(!directives.includes('immutable') && (revalidate || (age <= 600 && (shared ?? age) <= 600)),
+            'Stale shell policy: ' + cache);
     }
     const decoded = actual === 'br' ? brotliDecompressSync(bytes) : actual === 'gzip' ? gunzipSync(bytes) : bytes;
     assert.equal(hash(decoded), expectedHash);
