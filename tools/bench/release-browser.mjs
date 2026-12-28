@@ -252,8 +252,8 @@ export async function upgrade(origin, release, deploy, previousCache, legacyWork
             }
             await deploy();
             for (const {page, report, snapshot, other} of sessions) {
-                await page.evaluate(() => window.checkForUpdates());
-                await waitForState(page, 'installed update',
+                report.updateResult = await within(page.evaluate(() => window.checkForUpdates()), timeout, 'update check');
+                await waitForState(page, 'installed update (check returned ' + report.updateResult + ')',
                     async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
                 await waitForStorage(page, previousCache, release.cache, {waiting: true, legacyWorker});
                 await measureStorage(page, report, 'update waiting');

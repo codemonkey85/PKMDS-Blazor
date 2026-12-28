@@ -33,6 +33,7 @@ test('staging streams the published sibling once with original integrity and a n
 test('only a matching Brotli validator skips the second assembly transfer', async () => {
     for (const [condition, expected] of [
         ['W/"current"', 304], ['"current"', 304], ['"other,tag", W/"current"', 304],
+        ['"old", , W/"current"', 304], [',, "current", ,', 304], [',,', 200],
         ['*', 304], ['"stale"', 200], ['"other,current"', 200], ['invalid "current"', 200]
     ]) {
         const request = new Request(url, {headers: {'Accept-Encoding': 'br', 'If-None-Match': condition}});
@@ -92,5 +93,29 @@ test('missing, transformed or failed siblings retry the original request', async
         });
         assert.deepEqual(seen, [url + '.br', url]);
         assert.equal(response, fallback);
+    }
+});
+
+test('Brotli date validation honors the selected response and defers to ETags', async () => {
+    const modified = 'Mon, 28 Dec 2026 04:04:18 GMT';
+    const older = 'Sun, 27 Dec 2026 04:04:18 GMT';
+    const newer = 'Tue, 29 Dec 2026 04:04:18 GMT';
+    for (const [since, tag, status] of [
+        ['Monday, 28-Dec-26 04:04:18 GMT', null, 304], ['Mon Dec 28 04:04:18 2026', null, 304],
+        ['Fri Jan  1 00:00:00 2027', null, 304], ['Thu Jan  1 00:00:00 2027', null, 200],
+        [modified, null, 304], [newer, null, 304], [older, null, 200],
+        ['invalid', null, 200], ['2027', null, 200], [newer, '"old"', 200],
+        [older, 'W/"current"', 304], [modified, 'invalid', 200]
+    ]) {
+        const request = new Request(url, {headers: {
+            'Accept-Encoding': 'br', 'If-Modified-Since': since, ...(tag && {'If-None-Match': tag})
+        }});
+        const response = await deliver(request, async input => input === request ? fallback :
+            new Response('body', {headers: {
+                'Content-Type': 'application/octet-stream', 'Last-Modified': modified, ETag: '"current"'
+            }}));
+        assert.equal(response.status, status);
+        assert.equal(response.headers.get('Last-Modified'), modified);
+        assert.equal(await response.text(), status === 304 ? '' : 'body');
     }
 });
