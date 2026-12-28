@@ -61,10 +61,62 @@ when the browser sends a validator. Empty list members are ignored. Without
 If-None-Match, a valid If-Modified-Since is checked against the selected
 sibling's Last-Modified date. It does not remove a Worker invocation.
 
+## Paired install measurements
+
+Run **Measure current staging delivery** with `compare_installs` checked
+when production and staging carry the same release. The comparison uses
+four Chromium pairs in alternating order on a single runner. Each sample
+starts a new browser with a fresh profile, loads a synthetic save and
+changes Trainer Money. It opens a second tab in the installed profile
+for the warm measurement. The clock starts at navigation and includes
+Playwright interactions through the first edit and blur. The probe also
+returns to Trainer to confirm the value persisted. The ordinary delivery
+checks and the synthetic upgrade remain separate.
+
+The comparison uses Chromium's [HTTP/2 stream events](https://github.com/chromium/chromium/blob/main/net/spdy/spdy_session.cc)
+with QUIC disabled and normal HTTP caching. Both hosts use the same
+off-site proxy boundary as the release probes. No Playwright request
+routing is installed. Count bytes in DATA frames for app-origin requests
+including service worker fetches. Exclude the phase marker, external sites,
+headers and transport overhead. Assign streams by request start. The cold
+phase ends after the edit and offline installation. No raw network log
+is uploaded. The `install-transfers` artifact includes timings, counts
+and the four assemblies' response details. Count all requests routed to
+the Worker, including 304s, when budgeting quota.
+
+### Results for release `52232599532-1`
+
+[Chromium 161 on one Linux runner](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52316477993)
+gave the following medians across four samples per host. Every edit
+survived switching away from the Trainer tab and back.
+
+| Host | Cold body bytes | Cold first edit | Warm body bytes | Warm first edit |
+| --- | ---: | ---: | ---: | ---: |
+| Pages | 11,835,264 | 2,475 ms | 0 | 2,004 ms |
+| Staging Worker | 9,486,113 | 2,541 ms | 0 | 2,097 ms |
+
+Staging saved 2.35 MB (19.85%) per cold install. For each of the four
+assemblies, both hosts sent one full 200 response and one bodyless 304.
+The staging responses all carried the Worker's precompressed marker.
+That makes eight Worker requests per cold install and none on the warm
+edit in these samples. Other resources and encodings also differ between
+hosts, so the full saving includes the effects of the proxy.
+
+Cold first edits ranged from 2.34 to 2.98 seconds on Pages and 2.47 to
+3.51 seconds on staging. An [earlier run](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52316216047)
+also saved about 2.35 MB but favored staging on median edit time.
+The small sample supports a transfer reduction. It does not establish
+a latency improvement or predict results on installed Safari.
+
 ## Constraints
 
 - The default proxy sent `max-age=14400` for the service worker. The exact-host
   cache rule `pkmds_staging_origin_ttl` restored the Pages value of 600 seconds.
+  A stale worker was still visible during a subsequent staging upgrade.
+  `pkmds_staging_mutable_shell` bypasses the edge cache on staging only for
+  `/`, `/index.html`, `/service-worker.js`, `/service-worker-assets.js`,
+  `/js/app.js` and `/js/bank.js`. Disable just that rule to roll back the
+  bypass. Fingerprinted assemblies remain cacheable.
   The `pkmds_staging_wasm_brotli` rule prefers Brotli then gzip only for WASM
   under `/_framework/` on staging.
 - Cloudflare inserted a Web Analytics beacon on HTML navigation. A request
@@ -81,9 +133,9 @@ sibling's Last-Modified date. It does not remove a Worker invocation.
   The script also passes through on exceptions. A missing, redirected or
   already encoded sibling falls back to the original request.
 - [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)
-  allows 100,000 requests per day across the account. Four to seven requests
-  would allow roughly 14,000–25,000 installs if nothing else invokes the
-  Worker. Budget for service worker installation, retries, updates and bots.
+  allows 100,000 requests per day across the account. At eight requests
+  per cold install that gives a theoretical ceiling of 12,500 such installs
+  per day. Allow headroom for other Workers, retries, updates and bots.
   Do not assume one document equals one install. Quota exhaustion was not
   forced. No paid plan is needed for the prototype.
 - The snapshot has 3,666 files including staging metadata and a largest
