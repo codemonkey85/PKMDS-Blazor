@@ -241,6 +241,32 @@ reuse. These are single samples and frame scheduling adds noise. The 60
 snapshots held 20,640 bytes. A cache copy allocated 24,888 bytes including
 bookkeeping. A hundred hits allocated 44,800 transient bytes.
 
+### Scoped refresh measurements (#1477)
+
+These [before](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52209781675)
+and [after](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52210783306)
+Chromium samples held the cache enabled, populated two boxes and two party
+slots, and counted actual slot Razor executions including image callbacks.
+Both runs completed the browser workload before a later test assertion failed.
+Durations include two animation frames. They are single observations on
+different CI runners and should not be used as latency thresholds.
+
+| Action | 1280 renders | 1280 ms | 390 renders | 390 ms |
+| --- | ---: | ---: | ---: | ---: |
+| select | 42 → 1 | 47.9 → 31.5 | 42 → 1 | 45.8 → 33.2 |
+| sprites | 64 → 64 | 62.6 → 50.0 | 74 → 64 | 63.6 → 47.2 |
+| edit | 52 → 0 | 47.9 → 38.9 | 42 → 0 | 54.6 → 42.1 |
+| swap | 44 → 2 | 45.9 → 33.2 | 44 → 2 | 49.8 → 33.3 |
+| party | 44 → 2 | 47.1 → 33.3 | 44 → 2 | 36.4 → 33.4 |
+| next | 44 → 2 | 53.7 → 38.4 | 44 → 2 | 55.8 → 34.2 |
+| revisit | 44 → 2 | 49.8 → 33.3 | 44 → 2 | 50.1 → 33.3 |
+
+The edit changed experience without changing the displayed indicators. It
+still required one fresh analysis. The two boxes use similar sprites so only
+two visible slots changed on navigation. Swapping or reordering went from
+two app-wide events to zero. Selection and sprites each have a separate
+notification. The suite checks scope and analysis counts on every run.
+
 ## Description and browser-memory profiling
 
 ```powershell

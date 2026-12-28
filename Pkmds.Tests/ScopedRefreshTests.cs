@@ -58,12 +58,21 @@ public class ScopedRefreshTests
         await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
         var grid = ctx.Render<BoxGrid>(p => p.Add(g => g.BoxNumber, 0));
         var slots = grid.FindComponents<BoxSlotComponent>();
-        var initial = slots.Select(slot => slot.RenderCount).ToArray();
-        await grid.InvokeAsync(() => app.SetSelectedBoxPokemon(save.GetBoxSlotAtIndex(0, 0), 0, 0));
-        await grid.InvokeAsync(() => app.SetSelectedBoxPokemon(save.GetBoxSlotAtIndex(0, 1), 0, 1));
-        slots[0].RenderCount.Should().Be(initial[0] + 2);
-        slots[1].RenderCount.Should().Be(initial[1] + 1);
-        slots[2].RenderCount.Should().Be(initial[2]);
+        // bUnit's RenderCount can include descendant updates from MudPaper.
+        // Use the same Razor-body counter as the published browser harness.
+        var renders = 0;
+        PokemonSlotComponent.RenderObserved = () => renders++;
+        try
+        {
+            await grid.InvokeAsync(() => app.SetSelectedBoxPokemon(save.GetBoxSlotAtIndex(0, 0), 0, 0));
+            renders.Should().Be(1);
+            await grid.InvokeAsync(() => app.SetSelectedBoxPokemon(save.GetBoxSlotAtIndex(0, 1), 0, 1));
+            renders.Should().Be(3);
+        }
+        finally
+        {
+            PokemonSlotComponent.RenderObserved = null;
+        }
         slots[0].Find(".square-slot").ClassList.Should().NotContain(Constants.SelectedSlotClass);
         slots[1].Find(".square-slot").ClassList.Should().Contain(Constants.SelectedSlotClass);
         var before = slots[2].RenderCount;
