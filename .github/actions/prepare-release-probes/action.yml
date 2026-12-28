@@ -1,0 +1,27 @@
+name: Prepare release probes
+description: Unpack the exact Pages artifact and install the two isolated browser engines.
+inputs:
+  artifact-id:
+    description: Immutable artifact from the publish job
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8.0.2
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        merge-multiple: true
+        path: release
+    - shell: bash
+      run: |
+        mkdir -p release/wwwroot
+        tar -xf release/artifact.tar -C release/wwwroot
+        node tools/verify-service-worker-assets.mjs release/wwwroot
+        cd tools/bench
+        npm ci --ignore-scripts
+        npx playwright install --with-deps chromium webkit
+    - name: Reject an obsolete release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"

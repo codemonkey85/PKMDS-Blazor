@@ -2,6 +2,11 @@ name: Deploy to GitHub Pages
 
 on:
   workflow_dispatch:
+    inputs:
+      staging_only:
+        description: Test staging without changing Functions, production Pages or tags
+        type: boolean
+        default: true
   push:
     branches: [ main ]
     paths-ignore:
@@ -13,36 +18,28 @@ on:
       - '**/*.gitattributes'
       - '**/*.yml'
 
+# Both manual experiments and releases use one stable staging hostname.
+concurrency:
+  group: pkmds-pages-release
+  cancel-in-progress: false
+
 jobs:
-  deploy:
-    name: Deploy to GitHub Pages
-    # use ubuntu-latest image to run steps on
+  publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Deploy the Azure Function first and gate the front-end on its success. The function is
-    # backward-compatible with older (cached PWA) front-ends, but an old function is NOT forward-
-    # compatible with a new front-end — so the new front-end must never go live ahead of the
-    # function it depends on. If the function deploy fails, the front-end is held back too.
-    needs: deploy_functions
-    env:
-      # A rerun uploads a new artifact; deploy only the one from this attempt.
-      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     permissions:
-      contents: write
-      pages: write
-      id-token: write
+      contents: read
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+      CACHE_STAMP: ${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      name: ${{ env.PAGES_ARTIFACT_NAME }}
+      id: ${{ steps.upload_pages.outputs.artifact_id }}
+      version: ${{ steps.version.outputs.VERSION }}
     steps:
-      # uses GitHub's checkout action to checkout code from the release branch
-      # RELEASE_PAT is a PAT with `workflow` scope; required so the tag push is
-      # accepted when main contains commits that modify `.github/workflows/*`
-      # (the default GITHUB_TOKEN cannot be granted the `workflows` scope).
-      - name: Checkout code
-        uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: true
-          token: ${{ secrets.RELEASE_PAT }}
+          persist-credentials: false
 
       - name: Verify published sprite collection
         run: node tools/sprites/verify-published.mjs
@@ -68,33 +65,12 @@ jobs:
       - name: Publish .NET Project
         run: dotnet publish Pkmds.Web/Pkmds.Web.csproj -c Release -o release --nologo /p:Version=${{ steps.version.outputs.VERSION }}
 
-      - name: Verify service worker assets
-        run: node tools/verify-service-worker-assets.mjs release/wwwroot
-
-      # Create and push git tag with the version number
-      - name: Create and push tag
+      - name: Prepare and stamp the release once
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ steps.version.outputs.VERSION }}" -m "Release ${{ steps.version.outputs.VERSION }}"
-          git push origin "${{ steps.version.outputs.VERSION }}"
-
-      # copy index.html to 404.html to serve the same file when a file is not found
-      - name: copy index.html to 404.html
-        run: cp release/wwwroot/index.html release/wwwroot/404.html
-
-      # add .nojekyll file to tell GitHub pages to not treat this as a Jekyll project. (Allow files and folders starting with an underscore)
-      - name: Add .nojekyll file
-        run: touch release/wwwroot/.nojekyll
-
-      - name: Update version
-        run: node tools/stamp-service-worker.mjs release/wwwroot "${{ github.run_id }}"
-
-      - name: Verify stamped service worker assets
-        run: node tools/verify-service-worker-assets.mjs release/wwwroot
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v6.0.0
+          cp release/wwwroot/index.html release/wwwroot/404.html
+          touch release/wwwroot/.nojekyll
+          node tools/stamp-service-worker.mjs release/wwwroot "$CACHE_STAMP"
+          node tools/verify-service-worker-assets.mjs release/wwwroot
 
       - name: Upload Pages artifact
         id: upload_pages
@@ -102,6 +78,7 @@ jobs:
         with:
           name: ${{ env.PAGES_ARTIFACT_NAME }}
           path: release/wwwroot
+          retention-days: 7
 
       - name: Wait for the Pages artifact to become visible
         uses: ./.github/actions/wait-for-pages-artifact
@@ -109,13 +86,102 @@ jobs:
           name: ${{ env.PAGES_ARTIFACT_NAME }}
           artifact-id: ${{ steps.upload_pages.outputs.artifact_id }}
 
+      - name: Record release identity
+        run: |
+          echo "Commit $GITHUB_SHA, Pages $PAGES_ARTIFACT_NAME (ID ${{ steps.upload_pages.outputs.artifact_id }}), cache stamp $CACHE_STAMP" >> "$GITHUB_STEP_SUMMARY"
+
+  stage:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    environment:
+      name: staging-pages
+      url: https://staging.pkmds.app
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-release-probes
+        with:
+          artifact-id: ${{ needs.publish.outputs.id }}
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: ./global.json
+      - run: dotnet run tools/bench/create-smoke-fixture.cs
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: codemonkey85/PKMDS-Staging
+          ref: main
+          path: staging-repo
+          ssh-key: ${{ secrets.STAGING_DEPLOY_KEY }}
+      - name: Exercise the previous build, deploy and check the upgrade and fresh installs
+        env:
+          STAGING_ENCODING: ${{ vars.STAGING_ENCODING || 'gzip' }}
+        run: node tools/bench/release-hosted.mjs staging
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: staging-probes-${{ github.run_attempt }}
+          path: measurements/release/
+          if-no-files-found: ignore
+
+  deploy:
+    name: Promote verified artifact to GitHub Pages
+    needs: [publish, stage, deploy_functions]
+    if: github.ref == 'refs/heads/main' && inputs.staging_only != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v6.0.0
+      - uses: ./.github/actions/prepare-release-probes
+        with:
+          artifact-id: ${{ needs.publish.outputs.id }}
+      - uses: ./.github/actions/wait-for-pages-artifact
+        with:
+          name: ${{ needs.publish.outputs.name }}
+          artifact-id: ${{ needs.publish.outputs.id }}
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5.0.1
         with:
-          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+          artifact_name: ${{ needs.publish.outputs.name }}
+      - name: Verify production delivery and fresh installs
+        run: node tools/bench/release-hosted.mjs production
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: production-probes-${{ github.run_attempt }}
+          path: measurements/release/
+          if-no-files-found: ignore
+      # RELEASE_PAT has the workflow scope required to tag workflow changes.
+      - uses: actions/checkout@v7.0.1
+        with:
+          token: ${{ secrets.RELEASE_PAT }}
+          path: tag-source
+      - name: Tag the verified release
+        working-directory: tag-source
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "Release $VERSION"
+          git push origin "$VERSION"
 
   deploy_functions:
+    if: github.ref == 'refs/heads/main' && inputs.staging_only != true
     name: Deploy Azure Functions
     runs-on: ubuntu-latest
     # Least-privilege: deploys via the AZURE_CREDENTIALS secret, not GITHUB_TOKEN.
