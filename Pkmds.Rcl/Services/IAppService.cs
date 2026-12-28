@@ -6,6 +6,8 @@
 /// </summary>
 public interface IAppService
 {
+    LegalizationActivity Legalization { get; }
+
     /// <summary>
     /// Gets or sets the Pokémon currently being edited in the edit form.
     /// This is a clone of the selected Pokémon to allow for canceling edits.

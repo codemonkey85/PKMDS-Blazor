@@ -36,16 +36,6 @@
                     : "Legalize All Illegal")
             </MudButton>
 
-            @if (isLegalizing)
-            {
-                <MudButton Variant="@Variant.Outlined"
-                           Color="@Color.Error"
-                           StartIcon="@Icons.Material.Filled.Cancel"
-                           OnClick="@CancelLegalizeAll">
-                    Cancel
-                </MudButton>
-            }
-
             @if (isScanning)
             {
                 <MudProgressCircular Indeterminate
@@ -55,14 +45,9 @@
 
         </MudStack>
 
-        @if (isLegalizing)
+        @if (reportRun is not null)
         {
-            <MudStack Spacing="1">
-                <MudText Typo="@Typo.body2">@legalizationStatusText</MudText>
-                <MudProgressLinear Color="@Color.Secondary"
-                                   Value="@legalizationPercent"
-                                   Max="100"/>
-            </MudStack>
+            <LegalizationProgress Run="@reportRun"/>
         }
 
         @if (hasRun || isScanning)

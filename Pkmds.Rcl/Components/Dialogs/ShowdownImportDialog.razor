@@ -70,6 +70,11 @@
                 </MudButton>
             </MudStack>
 
+            @if (preview is not null)
+            {
+                <LegalizationProgress Run="@preview"/>
+            }
+
             @if (parsedEntries.Count > 0)
             {
                 <MudDivider/>
@@ -104,6 +109,10 @@
                                     </MudTooltip>
                                 }
                             </MudStack>
+                            @if (entry.Warning is not null)
+                            {
+                                <MudText Typo="@Typo.caption" Color="@Color.Warning">@entry.Warning</MudText>
+                            }
                         </MudListItem>
                     }
                 </MudList>
@@ -130,12 +139,15 @@
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@Cancel"
+        @if (!isParsing)
+        {
+            <MudButton OnClick="@Cancel"
                    Variant="@Variant.Filled"
                    Color="@Color.Default"
                    StartIcon="@Icons.Material.Filled.Clear">
             Cancel
         </MudButton>
+        }
         <MudButton OnClick="@ImportAsync"
                    Variant="@Variant.Filled"
                    Color="@Color.Primary"

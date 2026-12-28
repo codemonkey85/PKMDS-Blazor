@@ -6,9 +6,7 @@ public partial class LegalityReportTab : RefreshAwareComponent
     private bool isLegalizing;
     private bool isScanning;
     private List<LegalityReportEntry> legalityReportEntries = [];
-    private double legalizationPercent;
-    private string legalizationStatusText = string.Empty;
-    private CancellationTokenSource? legalizeCts;
+    private LegalizationRun? reportRun;
     private LegalityStatus? statusFilter;
 
     // Field-level diffs collected during the most recent batch legalize, keyed by
@@ -51,34 +49,32 @@ public partial class LegalityReportTab : RefreshAwareComponent
             return;
         }
 
-        using var cts = new CancellationTokenSource();
-        legalizeCts = cts;
+        using var run = AppService.Legalization.TryBegin(saveFile, targets.Count);
+        if (run is null) return;
+        reportRun = run;
 
         // Drop any diffs from a prior run — they don't apply once we re-legalize.
         changesByLocation.Clear();
 
         isLegalizing = true;
-        legalizationPercent = 0;
-        legalizationStatusText = $"Legalizing 0/{targets.Count}…";
         try
         {
             StateHasChanged();
-            await LegalizeTargetsAsync(targets, saveFile, cts.Token);
+            await LegalizeTargetsAsync(targets, saveFile, run);
         }
         finally
         {
             isLegalizing = false;
-            legalizationStatusText = string.Empty;
-            legalizationPercent = 0;
-            legalizeCts = null;
-            RefreshService.Refresh();
+            reportRun = null;
+            if (ReferenceEquals(AppState.SaveFile, saveFile)) RefreshService.RefreshBoxAndPartyState();
         }
     }
 
-    private async Task LegalizeTargetsAsync(List<LegalityReportEntry> targets, SaveFile saveFile, CancellationToken ct)
+    private async Task LegalizeTargetsAsync(List<LegalityReportEntry> targets, SaveFile saveFile, LegalizationRun run)
     {
-        await Task.Yield();
-
+        var ct = run.Token;
+        var timeouts = 0;
+        var warnings = 0;
         var successCount = 0;
         var fishyCount = 0;
         var failureCount = 0;
@@ -87,15 +83,14 @@ public partial class LegalityReportTab : RefreshAwareComponent
 
         for (var i = 0; i < targets.Count; i++)
         {
-            if (ct.IsCancellationRequested)
+            if (!run.IsCurrent)
             {
                 cancelled = true;
                 break;
             }
 
             var entry = targets[i];
-            legalizationStatusText = $"Legalizing {i + 1}/{targets.Count}: {entry.SpeciesName} ({entry.Location})";
-            legalizationPercent = (double)i / targets.Count * 100;
+            var progress = run.StartItem(i, $"{entry.SpeciesName} · {entry.Location}");
             StateHasChanged();
             // Task.Delay(1) rather than Task.Yield(): in Blazor WASM, Yield stays on the
             // same JS macrotask and the browser never paints. Delay(1) uses setTimeout and
@@ -121,7 +116,7 @@ public partial class LegalityReportTab : RefreshAwareComponent
                 result = await LegalizationService.LegalizeAsync(
                     entry.Pokemon,
                     saveFile,
-                    progress: null,
+                    progress,
                     ct,
                     timeoutSeconds: 5);
             }
@@ -137,14 +132,24 @@ public partial class LegalityReportTab : RefreshAwareComponent
                 continue;
             }
 
-            if (ct.IsCancellationRequested)
+            if (!run.IsCurrent)
+            {
+                cancelled = true;
+                break;
+            }
+
+            var current = entry.IsParty
+                ? saveFile.TryGetPartySlot(entry.SlotNumber)
+                : saveFile.GetBoxSlotAtIndex(entry.BoxNumber, entry.SlotNumber);
+            if (current is null || !LegalizationRun.Unchanged(entry.Pokemon, current))
             {
                 cancelled = true;
                 break;
             }
 
             processed++;
-
+            if (result is LegalizationTimeout) timeouts++;
+            if (result is LegalizationHaX) warnings++;
             if (result is not LegalizationSuccess success)
             {
                 failureCount++;
@@ -222,13 +227,13 @@ public partial class LegalityReportTab : RefreshAwareComponent
 
         // Disposal clears the field and cancels the operation. The running handler still
         // owns the source until it has finished observing cancellation.
-        if (legalizeCts is null)
+        if (reportRun is null || !ReferenceEquals(saveFile, AppState.SaveFile))
         {
             return;
         }
 
         var summary = BuildLegalizeSummary(targets.Count, processed, successCount, fishyCount, failureCount, cancelled);
-        Snackbar.Add(summary.Message, summary.Severity);
+        Snackbar.Add(summary.Message + LegalizationRun.SkippedDetails(timeouts, warnings), summary.Severity);
 
         // Skip a haptic on plain cancellation — the user already knows; only signal completion.
         if (!cancelled)
@@ -247,8 +252,6 @@ public partial class LegalityReportTab : RefreshAwareComponent
             }
         }
     }
-
-    private void CancelLegalizeAll() => legalizeCts?.Cancel();
 
     private static (string Message, Severity Severity) BuildLegalizeSummary(
         int targetCount,
@@ -295,8 +298,8 @@ public partial class LegalityReportTab : RefreshAwareComponent
     {
         if (disposing)
         {
-            legalizeCts?.Cancel();
-            legalizeCts = null;
+            reportRun?.Cancel();
+            reportRun = null;
         }
 
         base.Dispose(disposing);
