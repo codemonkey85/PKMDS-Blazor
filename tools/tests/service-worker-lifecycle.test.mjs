@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import {measureStorage} from '../bench/release-storage.mjs';
 
 const source = readFileSync(new URL('../../Pkmds.Web/wwwroot/service-worker.published.js', import.meta.url), 'utf8');
 const legacy = 'pokeapi-sprites-v1';
@@ -139,4 +140,11 @@ test('failed deletion does not reject activation and a later navigation retries'
     caches.delete = remove;
     await current.load('later');
     assert.ok(!stores.has(legacy));
+});
+
+test('storage diagnostics time out even when browser evaluation never settles', async () => {
+    const page = {evaluate: () => new Promise(() => {})};
+    const report = {};
+    await assert.rejects(measureStorage(page, report, 'failure', 10), /Timed out waiting for storage snapshot/);
+    assert.deepEqual(report, {});
 });

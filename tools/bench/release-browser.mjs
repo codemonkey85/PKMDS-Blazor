@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium, webkit} from 'playwright';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
-import {measureStorage} from './release-storage.mjs';
+import {measureStorage, within} from './release-storage.mjs';
 import {releaseProxy} from './release-proxy.mjs';
 
 const timeout = 120000;
@@ -13,10 +13,13 @@ const diagnostics = 'measurements/release';
 // before resolving a returned Promise. Poll the actual result instead.
 async function waitForState(page, description, predicate, arg, limit = timeout) {
     const deadline = performance.now() + limit;
-    do {
-        if (await page.evaluate(predicate, arg) === true) return;
-        await delay(100);
-    } while (performance.now() < deadline);
+    while (performance.now() < deadline) {
+        const result = await within(page.evaluate(predicate, arg), deadline - performance.now(), description);
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) break;
+        if (result === true) return;
+        await delay(Math.min(100, remaining));
+    }
     throw new Error('Timed out waiting for ' + description);
 }
 
@@ -81,7 +84,7 @@ async function probe(browser, engine, origin, label, run) {
         assert.deepEqual(errors, []);
         console.log(name, report.version, report.welcomeMs, 'ms to welcome');
     } catch (error) {
-        await measureStorage(page, report, 'failure').catch(() => {});
+        await measureStorage(page, report, 'failure', 5000).catch(() => {});
         await page.screenshot({path: diagnostics + '/' + name + '.png', timeout: 5000}).catch(() => {});
         report.failure = String(error);
         throw error;

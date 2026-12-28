@@ -1,10 +1,26 @@
 import {appendFile} from 'node:fs/promises';
 
+// Playwright's page.evaluate has no built-in deadline. A stalled browser
+// must not prevent the probe from writing its existing diagnostics.
+export async function within(promise, milliseconds, description) {
+    let timer;
+    try {
+        return await Promise.race([
+            promise,
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('Timed out waiting for ' + description)), milliseconds);
+            })
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 // Only run inside the release probes' disposable profiles. Keep keys, URLs and
 // response content in the page. Count decoded bodies independently of headers,
 // network compression and the browser's estimate for the whole origin.
-export async function measureStorage(page, report, phase) {
-    const snapshot = await page.evaluate(async () => {
+export async function measureStorage(page, report, phase, limit = 30000) {
+    const snapshot = await within(page.evaluate(async () => {
         const stores = [];
         // Grab all handles up front. Opening a stale name after reading a
         // large assembly could otherwise recreate a cache just evicted.
@@ -44,7 +60,7 @@ export async function measureStorage(page, report, phase) {
             // Origin quota estimates are optional.
         }
         return {stores, originUsageBytes};
-    });
+    }), limit, 'storage snapshot at ' + phase);
     (report.storage ??= []).push({phase, ...snapshot});
 
     const rows = snapshot.stores.map(store =>
