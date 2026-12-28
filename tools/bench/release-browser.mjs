@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium, webkit} from 'playwright';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {measureStorage} from './release-storage.mjs';
 import {releaseProxy} from './release-proxy.mjs';
 
 const timeout = 120000;
@@ -127,6 +128,7 @@ export async function fresh(origin, release) {
     for (const engine of [chromium, webkit]) {
         await session(engine, origin, 'fresh', async (page, report) => {
             await controlled(page, release.cache, true);
+            await measureStorage(page, report, 'fresh install');
             const start = performance.now();
             await page.reload({waitUntil: 'domcontentloaded'});
             await page.locator(welcome).waitFor();
@@ -135,6 +137,7 @@ export async function fresh(origin, release) {
             console.log(report.name, 'install and warm document transfer bytes',
                 report.install.transferBytes, report.warm.transferBytes, 'warm ms', report.warmWelcomeMs);
             await offline(page, release.cache);
+            await measureStorage(page, report, 'fresh offline reload');
         });
     }
 }
@@ -169,26 +172,44 @@ async function verifySeed(page, snapshot) {
 export async function upgrade(origin, release, deploy, previousCache) {
     assert.ok(origin === 'https://staging.pkmds.app' || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     const fixture = JSON.parse(await readFile('measurements/smoke-fixture.json', 'utf8'));
-    await session(chromium, origin, 'upgrade', async chromePage => {
+    await session(chromium, origin, 'upgrade', async (chromePage, chromeReport) => {
         const chromeSeed = await seed(chromePage, fixture);
-        await session(webkit, origin, 'upgrade', async webkitPage => {
+        await session(webkit, origin, 'upgrade', async (webkitPage, webkitReport) => {
             const webkitSeed = await seed(webkitPage, fixture);
-            for (const page of [chromePage, webkitPage]) {
+            const sessions = [
+                {page: chromePage, report: chromeReport, snapshot: chromeSeed},
+                {page: webkitPage, report: webkitReport, snapshot: webkitSeed}
+            ];
+            for (const session of sessions) {
+                const {page, report} = session;
+                session.other = await page.context().newPage();
+                await session.other.goto(origin, {waitUntil: 'domcontentloaded'});
+                await session.other.locator(welcome).waitFor();
+                await page.evaluate(async () => {
+                    const legacy = await caches.open('pokeapi-sprites-v1');
+                    await legacy.put('/synthetic-sprite', new Response('legacy'));
+                });
+                await measureStorage(page, report, 'previous build');
                 if (previousCache) await controlled(page, previousCache, true);
                 assert.equal(await page.evaluate(cache => caches.has(cache), release.cache), false,
                     'The candidate cache was already present before deployment');
             }
             await deploy();
-            for (const [page, snapshot] of [[chromePage, chromeSeed], [webkitPage, webkitSeed]]) {
+            for (const {page, report, snapshot, other} of sessions) {
                 await page.evaluate(() => window.checkForUpdates());
                 await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+                await measureStorage(page, report, 'update waiting');
                 const value = await page.locator('.trainer-tab-content').getByLabel('Money', {exact: true}).inputValue();
                 assert.equal(value.replace(/\D/g, ''), '1234');
                 await verifySeed(page, snapshot);
                 await page.getByRole('button', {name: 'Reload', exact: true}).first().click();
                 await page.locator(welcome).waitFor();
+                await controlled(page, release.cache, true);
+                await measureStorage(page, report, 'explicit reload with old tab open');
+                await other.close();
                 await offline(page, release.cache);
                 await verifySeed(page, snapshot);
+                await measureStorage(page, report, 'offline after old tab closed');
             }
         });
     });
