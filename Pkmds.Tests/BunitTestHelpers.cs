@@ -20,8 +20,12 @@ internal static class BunitTestHelpers
         LoadSave(string saveFileName, string? logicalName = null)
     {
         var data = File.ReadAllBytes(Path.Combine(TestFilesPath, saveFileName));
-        SaveUtil.TryGetSaveFile(data, out var saveFile, logicalName ?? saveFileName)
-            .Should().BeTrue($"'{saveFileName}' must load successfully");
+        // PKHeX's memory overload can return a raw save without recording its
+        // filename. Use the browser loader for cases that depend on metadata.
+        var loaded = logicalName is null
+            ? SaveUtil.TryGetSaveFile(data, out var saveFile, saveFileName)
+            : SaveFileLoader.TryLoad(data, logicalName, out saveFile, out _);
+        loaded.Should().BeTrue($"'{saveFileName}' must load successfully");
         ParseSettings.InitFromSaveFileData(saveFile!);
         var appState = new TestAppState { SaveFile = saveFile };
         var refreshService = new TestRefreshService();
