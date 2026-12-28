@@ -39,11 +39,12 @@ staging-only deployment, then retire the old key.
 
 The baseline is a DNS-only CNAME from `staging.pkmds.app` to
 `codemonkey85.github.io` with HTTPS enforced. Keep production DNS untouched
-during experiments. Both hosts initially expect gzip for Brotli-capable
-clients. For a staging-only Brotli experiment set the staging environment
-variable `STAGING_ENCODING` to `br` and scope any proxy, compression, cache
-rules and Worker routes to the exact staging hostname. There is no Cloudflare
-write credential in the workflow.
+during experiments. The staging environment variable `STAGING_ENCODING` and
+repository variable `PRODUCTION_ENCODING` independently select `br` for
+proxied Brotli delivery or `gzip` for direct Pages delivery (the default).
+Keep rules and routes scoped to each exact hostname. See the
+[Brotli rollout and rollback](STAGING_BROTLI.md#deployment-and-rollback).
+The workflow has no Cloudflare write credential.
 
 Expected additional monthly cost is $0 with public repositories, standard
 GitHub-hosted runners and Cloudflare Free. Watch staging history size, bandwidth
@@ -63,6 +64,12 @@ Document Resource Timing in the browser reports includes headers in transfer
 sizes and can miss worker-only requests. Compare response events separately
 and do not infer duplicate transfers from cache hits. Welcome timings include
 automation overhead and serve as a proxy for startup.
+
+When both hosts have the same release, select `verify_production` for a
+read-only production check using the published staging tree as the reference.
+This uses `PRODUCTION_ENCODING` and ignores the staging encoding input.
+Select `compare_installs` for a paired traffic comparison. Selecting both
+runs both checks. Neither option writes to the hosted sites.
 
 ## Offline storage checks
 

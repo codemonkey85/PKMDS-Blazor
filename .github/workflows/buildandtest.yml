@@ -109,7 +109,7 @@ jobs:
       - name: Exercise release checks against two disposable loopback versions
         timeout-minutes: 12
         run: |
-          node --test tools/bench/install-transfers.test.mjs tools/tests/service-worker-lifecycle.test.mjs tools/bench/release-delivery.test.mjs tools/tests/staging-brotli.test.mjs
+          node --test tools/bench/install-transfers.test.mjs tools/tests/service-worker-lifecycle.test.mjs tools/bench/release-delivery.test.mjs tools/tests/pages-brotli.test.mjs
           (cd tools/bench && npx playwright install --with-deps webkit)
           dotnet run tools/bench/create-smoke-fixture.cs
           node tools/stamp-service-worker.mjs release/wwwroot ci-candidate

@@ -3,6 +3,10 @@ name: Measure current staging delivery
 on:
   workflow_dispatch:
     inputs:
+      verify_production:
+        description: Check production against the matching staging artifact instead of measuring staging
+        type: boolean
+        default: false
       compare_installs:
         description: Compare Chromium install traffic on matching production and staging builds
         type: boolean
@@ -23,7 +27,7 @@ permissions:
 
 jobs:
   measure:
-    if: github.ref == 'refs/heads/main' && !inputs.compare_installs
+    if: github.ref == 'refs/heads/main' && (!inputs.compare_installs || inputs.verify_production)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,13 +47,19 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium webkit
       - name: Measure the existing build without redeploying
+        if: ${{ !inputs.verify_production }}
         env:
           STAGING_ENCODING: ${{ inputs.encoding }}
         run: node tools/bench/release-hosted.mjs measure-staging
+      - name: Check the same artifact on production without redeploying
+        if: inputs.verify_production
+        env:
+          PRODUCTION_ENCODING: ${{ vars.PRODUCTION_ENCODING || 'gzip' }}
+        run: node tools/bench/release-hosted.mjs production
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: staging-delivery-${{ github.run_attempt }}
+          name: ${{ inputs.verify_production && 'production' || 'staging' }}-delivery-${{ github.run_attempt }}
           path: measurements/release/
           if-no-files-found: ignore
 

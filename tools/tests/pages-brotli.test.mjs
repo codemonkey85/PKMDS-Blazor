@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {brotliCompressSync, brotliDecompressSync} from 'node:zlib';
-import {deliver} from '../staging-brotli.mjs';
+import {deliver} from '../pages-brotli.mjs';
 
 const host = 'https://staging.pkmds.app';
 const url = host + '/_framework/PKHeX.Core.x4l9exv05d.wasm';
@@ -117,5 +117,24 @@ test('Brotli date validation honors the selected response and defers to ETags', 
         assert.equal(response.status, status);
         assert.equal(response.headers.get('Last-Modified'), modified);
         assert.equal(await response.text(), status === 304 ? '' : 'body');
+    }
+});
+
+test('the production binding only serves the four scoped HTTPS assemblies on the apex', async () => {
+    const production = url.replace('staging.', '');
+    for (const [address, binding, served] of [
+        [production, 'pkmds.app', true],
+        [production, undefined, false],
+        [url, 'pkmds.app', false],
+        [production.replace('https:', 'http:'), 'pkmds.app', false],
+        [production.replace('PKHeX.Core', 'Other'), 'pkmds.app', false],
+        [production.replace('pkmds.app', 'other.example'), 'other.example', false]
+    ]) {
+        const req = new Request(address, {headers: {'Accept-Encoding': 'br'}});
+        const result = await deliver(req, async input => {
+            if (input === req) return fallback;
+            return new Response(bytes, {headers: {'Content-Type': 'application/octet-stream'}});
+        }, binding);
+        assert.equal(result.headers.get('X-PKMDS-Delivery') === 'precompressed', served);
     }
 });

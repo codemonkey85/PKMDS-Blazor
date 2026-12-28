@@ -1,4 +1,4 @@
-// Staging only. Cloudflare normalizes Accept-Encoding before invoking the
+// Cloudflare normalizes Accept-Encoding before invoking the
 // Worker. Use the original client offer, including quality values.
 const assembly = /^\/_framework\/(?:PKHeX\.Core|dotnet\.native|MudBlazor|Pkmds\.Rcl)\.[\w-]+\.wasm$/;
 
@@ -63,10 +63,12 @@ function unchanged(request, headers) {
     return httpTime(headers.get('Last-Modified')) <= httpTime(request.headers.get('If-Modified-Since'));
 }
 
-export async function deliver(request, origin) {
+export async function deliver(request, origin, host = 'staging.pkmds.app') {
     const url = new URL(request.url);
     const offer = request.cf ? request.cf.clientAcceptEncoding ?? '' : request.headers.get('Accept-Encoding') ?? '';
-    if (url.origin !== 'https://staging.pkmds.app' || !assembly.test(url.pathname) ||
+    // Each deployment serves only its own exact host, even if a route is too broad.
+    if ((host !== 'staging.pkmds.app' && host !== 'pkmds.app') ||
+        url.origin !== 'https://' + host || !assembly.test(url.pathname) ||
         request.method !== 'GET' || request.headers.has('Range') || request.headers.has('If-Match') ||
         request.headers.has('If-Unmodified-Since') || !prefersBrotli(offer)) {
         return origin(request);
@@ -107,6 +109,6 @@ export async function deliver(request, origin) {
 export default {
     fetch(request, env, context) {
         context.passThroughOnException();
-        return deliver(request, fetch);
+        return deliver(request, fetch, env.PKMDS_HOST);
     }
 };
