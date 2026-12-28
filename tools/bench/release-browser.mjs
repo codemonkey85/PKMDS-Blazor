@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import {chromium, webkit} from 'playwright';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {measureStorage} from './release-storage.mjs';
 import {releaseProxy} from './release-proxy.mjs';
 
 const timeout = 120000;
 const welcome = '.welcome-empty-state';
 const diagnostics = 'measurements/release';
+
+// Playwright 1.66 checks the truthiness of a waitForFunction predicate
+// before resolving a returned Promise. Poll the actual result instead.
+async function waitForState(page, description, predicate, arg, limit = timeout) {
+    const deadline = performance.now() + limit;
+    do {
+        if (await page.evaluate(predicate, arg) === true) return;
+        await delay(100);
+    } while (performance.now() < deadline);
+    throw new Error('Timed out waiting for ' + description);
+}
 
 export async function session(engine, origin, label, run) {
     await mkdir(diagnostics, {recursive: true});
@@ -54,7 +66,8 @@ async function probe(browser, engine, origin, label, run) {
         await page.goto(origin, {waitUntil: 'domcontentloaded'});
         await page.locator(welcome).waitFor();
         report.welcomeMs = performance.now() - start;
-        await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+        await waitForState(page, 'worker activation',
+            async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
         if (label === 'fresh') {
             report.install = await navigation(page);
             report.installResponses = report.events.length;
@@ -68,6 +81,7 @@ async function probe(browser, engine, origin, label, run) {
         assert.deepEqual(errors, []);
         console.log(name, report.version, report.welcomeMs, 'ms to welcome');
     } catch (error) {
+        await measureStorage(page, report, 'failure').catch(() => {});
         await page.screenshot({path: diagnostics + '/' + name + '.png', timeout: 5000}).catch(() => {});
         report.failure = String(error);
         throw error;
@@ -76,7 +90,7 @@ async function probe(browser, engine, origin, label, run) {
     }
 }
 
-async function controlled(page, cache, handoff = false) {
+async function controlled(page, cache, handoff = false, legacyWorker = false) {
     // The first navigation during clients.claim() can observe "activating"
     // even while the worker is already serving fetches. Require its exact
     // cache lease before disconnecting and full activation on the next load.
@@ -91,14 +105,20 @@ async function controlled(page, cache, handoff = false) {
     });
     if (!handoff) assert.equal(release.active, 'activated');
     assert.equal(release.url, new URL('/service-worker.js', page.url()).href);
-    await page.waitForFunction(async expected => {
+    assert.ok(release.names.includes(cache), 'Expected ' + cache + ', saw ' + release.names.join(', '));
+    if (legacyWorker) {
+        // The outgoing pre-#1490 worker can lose a lease before its page
+        // commits. Only accept an unambiguous prior build in that case.
+        assert.deepEqual(release.names, [cache]);
+        return;
+    }
+    await waitForState(page, 'document lease for ' + cache, async expected => {
         const leases = await caches.open('pkmds-client-cache-leases-v1');
         for (const request of await leases.keys()) {
             if (await (await leases.match(request))?.text() === expected) return true;
         }
         return false;
-    }, cache, {timeout, polling: 100});
-    assert.ok(release.names.includes(cache), 'Expected ' + cache + ', saw ' + release.names.join(', '));
+    }, cache);
 }
 
 async function offline(page, cache) {
@@ -171,7 +191,7 @@ async function verifySeed(page, snapshot) {
 async function waitForStorage(page, previous, current, {waiting = false, legacyWorker = false} = {}) {
     // The old lease may still exist when the reload finishes rendering.
     // Give the worker time to complete its asynchronous maintenance.
-    await page.waitForFunction(async ({previous, current, waiting, legacyWorker}) => {
+    await waitForState(page, 'cache and lease state for ' + current, async ({previous, current, waiting, legacyWorker}) => {
         const names = await caches.keys();
         const apps = names.filter(name => name.startsWith('offline-cache-'));
         if (!apps.includes(current) || apps.length !== (previous ? 2 : 1)) return false;
@@ -192,7 +212,7 @@ async function waitForStorage(page, previous, current, {waiting = false, legacyW
         // navigation committed. Still require both caches during migration.
         const old = versions.filter(v => v === previous).length;
         return legacyWorker ? old <= 2 : old === (waiting ? 2 : 1);
-    }, {previous, current, waiting, legacyWorker}, {timeout: 15000, polling: 100});
+    }, {previous, current, waiting, legacyWorker}, 15000);
 }
 
 // Hold both live pages open across the deployment. A waiting worker must
@@ -218,14 +238,20 @@ export async function upgrade(origin, release, deploy, previousCache, legacyWork
                     await legacy.put('/synthetic-sprite', new Response('legacy'));
                 });
                 await measureStorage(page, report, 'previous build');
-                if (previousCache) await controlled(page, previousCache, true);
+                await controlled(page, previousCache, true, legacyWorker);
+                await session.other.evaluate(() => {
+                    const original = navigator.serviceWorker.controller;
+                    if (!original) throw new Error('Old tab has no controller');
+                    window.previousController = original;
+                });
                 assert.equal(await page.evaluate(cache => caches.has(cache), release.cache), false,
                     'The candidate cache was already present before deployment');
             }
             await deploy();
             for (const {page, report, snapshot, other} of sessions) {
                 await page.evaluate(() => window.checkForUpdates());
-                await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+                await waitForState(page, 'installed update',
+                    async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
                 await waitForStorage(page, previousCache, release.cache, {waiting: true, legacyWorker});
                 await measureStorage(page, report, 'update waiting');
                 const value = await page.locator('.trainer-tab-content').getByLabel('Money', {exact: true}).inputValue();
@@ -236,6 +262,12 @@ export async function upgrade(origin, release, deploy, previousCache, legacyWork
                 await controlled(page, release.cache, true);
                 // The newly active worker now receives the older tab's requests.
                 // This fetch must not silently migrate that tab's lease.
+                await waitForState(other, 'new controller on the old document', async () => {
+                    const registration = await navigator.serviceWorker.getRegistration();
+                    const controller = navigator.serviceWorker.controller;
+                    return !!window.previousController && controller !== window.previousController &&
+                        controller?.state === 'activated' && controller === registration?.active;
+                });
                 await other.evaluate(async () => {
                     const response = await fetch('/index.html');
                     if (!response.ok) throw new Error('Old tab request failed');
