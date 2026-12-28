@@ -1,0 +1,81 @@
+# Permanent release staging
+
+Azure Static Web Apps continues to serve per-PR previews. The release workflow
+uses [staging](https://staging.pkmds.app) for the last check on a stable origin.
+Treat this as a public test site. Use synthetic fixtures only.
+
+## Deploy
+
+- For an experiment, run **Deploy to GitHub Pages** on `main` with
+  `staging_only` checked (the manual default). This skips Functions,
+  production Pages and tagging. It replaces staging for all testers.
+- A qualifying push to main builds the frontend once. The workflow records
+  the commit, artifact ID, cache stamp and expected cache name. Both sites
+  use the same Pages archive. The staging repository adds only the hosting
+  metadata `CNAME` and `.nojekyll`. Never edit generated application files.
+- A single concurrency group serializes releases and experiments. Avoid
+  dispatching while a production release is pending. Check the Actions queue
+  after a burst of merges. A newer pending run may supersede an older one.
+  An obsolete main commit cannot pass the preparation check.
+- For a release, the backward-compatible Functions deployment runs in
+  parallel. Both its health probe and staging must succeed before production
+  deployment. Production delivery and fresh browser checks run before tagging.
+  A post-deployment failure needs intervention because the site is already live.
+
+## Provisioning and costs
+
+The public [generated repository](https://github.com/codemonkey85/PKMDS-Staging)
+publishes `main:/` via GitHub Pages, while production uses the Pages deployment
+action. Allow for different propagation times. Keep the staging repository
+dedicated to generated files. Its write deploy key is the only cross-repository
+credential. Store the private half in the source repository's `staging-pages`
+environment as `STAGING_DEPLOY_KEY`, restricted to the main branch. To rotate,
+add a new repository-scoped key, replace the environment secret, verify a
+staging-only deployment, then retire the old key.
+
+The baseline is a DNS-only CNAME from `staging.pkmds.app` to
+`codemonkey85.github.io` with HTTPS enforced. Keep production DNS untouched
+during experiments. Both hosts initially expect gzip for Brotli-capable
+clients. For a staging-only Brotli experiment set the staging environment
+variable `STAGING_ENCODING` to `br` and scope any proxy, compression, cache
+rules and Worker routes to the exact staging hostname. There is no Cloudflare
+write credential in the workflow.
+
+Expected additional monthly cost is $0 with public repositories, standard
+GitHub-hosted runners and Cloudflare Free. Watch staging history size, bandwidth
+and build frequency. [Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
+include a 1 GB site limit, a recommended 1 GB source repository limit,
+100 GB/month soft bandwidth and a soft 10 builds/hour for branch deployment.
+Check usage before expanding tests or changing plans.
+
+## Verification and recovery
+
+1. Inspect the Actions summary and the staging and production probe artifacts.
+   Compare cache identity, shell policy, WASM hashes, response encodings, cold
+   and warm welcome times and any screenshots. The shell has bounded retries
+   during propagation. Chromium and WebKit use disposable profiles. On staging
+   they hold an unsaved Trainer edit across the push, check the normal update
+   and compare synthetic Bank and backup records after an offline reload.
+   A new repository containing only the hostname and optional `.nojekyll`
+   can bootstrap once. A broken previous build fails the upgrade check.
+2. On iPhone and iPad, add staging to the Home Screen from Safari. Use a
+   synthetic save, Bank entry and backup. Edit Money and leave it unsaved.
+   Deploy staging only, check the update prompt and verify the edit remains
+   until explicit reload. Save anything worth keeping before reloading.
+   Check both stored records, then quit and relaunch in airplane mode.
+   Record the OS, device, cache version and outcome. Desktop WebKit does
+   not cover installed iOS PWAs.
+3. For a staging-only failure, production stays put. If the staged build is
+   broken, restore the generated tree from the last successful staging commit
+   in a new commit on the staging repository, preserving its CNAME. Verify
+   HTTPS and the previous worker stamp. Rerun **all jobs** from current main
+   to create a new stamp and exercise a real upgrade.
+4. To undo a CDN experiment, revert the exact hostname's rules and routes,
+   restore its previous proxy state and encoding expectation, and verify
+   delivery again. Keep the origin hostname and browser storage intact.
+5. To restore production, identify the last verified tag and its Pages
+   artifact in Actions (retained seven days). Revert the offending source
+   changes through a reviewed PR on main and let the full gate publish a
+   fresh stamp. If staging is broken, restore it first. Confirm the Functions
+   health check, production cache version, offline reload and existing
+   storage. Never delete site storage to troubleshoot a stale release.

@@ -144,7 +144,7 @@ async function verifySeed(page, snapshot) {
 
 // Hold both live pages open across the deployment. A waiting worker must
 // leave unsaved editor input alone until the user explicitly reloads.
-export async function upgrade(origin, release, deploy) {
+export async function upgrade(origin, release, deploy, previousCache) {
     assert.ok(origin === 'https://staging.pkmds.app' || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     const fixture = JSON.parse(await readFile('measurements/smoke-fixture.json', 'utf8'));
     await session(chromium, origin, 'upgrade', async chromePage => {
@@ -152,6 +152,7 @@ export async function upgrade(origin, release, deploy) {
         await session(webkit, origin, 'upgrade', async webkitPage => {
             const webkitSeed = await seed(webkitPage, fixture);
             for (const page of [chromePage, webkitPage]) {
+                if (previousCache) await controlled(page, previousCache, true);
                 assert.equal(await page.evaluate(cache => caches.has(cache), release.cache), false,
                     'The candidate cache was already present before deployment');
             }
