@@ -34,8 +34,10 @@ test('only exact staging GETs accepting Brotli can fetch siblings', async () => 
     const options = {headers: {'Accept-Encoding': 'br'}};
     const original = new Request(url, options);
     original.cf = {clientAcceptEncoding: 'gzip'};
+    const omitted = new Request(url, options);
+    omitted.cf = {};
     for (const request of [
-        original, new Request(url), new Request(url, {...options, method: 'HEAD'}),
+        omitted, original, new Request(url), new Request(url, {...options, method: 'HEAD'}),
         new Request(url, {headers: {Range: 'bytes=1-2', 'Accept-Encoding': 'br'}}),
         new Request(url.replace('staging.', ''), options),
         new Request(url.replace('PKHeX.Core', 'Other'), options),

@@ -17,7 +17,7 @@ function prefersBrotli(offer) {
 
 export async function deliver(request, origin) {
     const url = new URL(request.url);
-    const offer = request.cf?.clientAcceptEncoding ?? request.headers.get('Accept-Encoding') ?? '';
+    const offer = request.cf ? request.cf.clientAcceptEncoding ?? '' : request.headers.get('Accept-Encoding') ?? '';
     if (url.origin !== 'https://staging.pkmds.app' || !assembly.test(url.pathname) ||
         request.method !== 'GET' || request.headers.has('Range') || !prefersBrotli(offer)) {
         return origin(request);

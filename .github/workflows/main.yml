@@ -14,6 +14,9 @@ on:
       - "**.ps1"
       - ".editorconfig"
       - "TestFiles/*"
+      # This prototype is deployed manually to staging only.
+      - "tools/staging-brotli.mjs"
+      - "tools/tests/staging-brotli.test.mjs"
       - '**/*.gitignore'
       - '**/*.gitattributes'
       - '**/*.yml'

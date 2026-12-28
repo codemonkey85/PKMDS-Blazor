@@ -20,8 +20,40 @@ the original bytes, with WASM MIME type and `Vary: Accept-Encoding`.
 | MudBlazor | 749,842 | 722,335 | 577,910 |
 | Total bytes | 7,100,744 | 6,259,984 | 4,760,183 |
 
+Each probe compared the uncompressed body with the staged release and
+checked the original service worker stamp. The Worker also returned gzip
+for `br;q=0, gzip` and passed through an omitted encoding header.
+
 The rule saved 11.8% and the Worker saved 33.0% across these files.
 A new app build may change fingerprints and sizes.
+
+## Browser observations
+
+The same build ran in disposable Chromium 161 and WebKit 27.2 profiles on
+Ubuntu Actions runners. Each row gives one observation per engine. Startup
+measures navigation to the welcome screen, not the first accepted edit.
+Transfer totals are document Resource Timing in decimal MB and can omit
+worker-only fetches. Compare sizes first. The runs were not paired on the
+same machine and single timings do not establish a speedup.
+
+| Delivery | Chromium MB | Cold / warm ms | WebKit MB | Cold / warm ms |
+| --- | ---: | ---: | ---: | ---: |
+| [Pages](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52215533090) | 9.85 | 2369 / 971 | 9.87 | 2354 / 1844 |
+| [Default proxy](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52216189899) | 9.85 | 2400 / 727 | 9.87 | 1764 / 1067 |
+| [Explicit compression](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52216625688) | 9.01 | 2420 / 781 | 9.02 | 1992 / 1169 |
+| [Worker](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52217356481) | 7.51 | 1487 / 810 | 7.52 | 1994 / 1249 |
+
+Both engines completed offline reloads. The middle two experiments failed
+the separate delivery check for the cache policy and HTML changes described
+below. The final Worker run passed all delivery checks and a second fresh
+install. Warm document transfers were 0 bytes in Chromium and 654–663 bytes
+in WebKit. Chromium observed seven matching HTTP 200 responses on one Worker
+install, including repeated PKHeX.Core, Pkmds.Rcl and MudBlazor responses.
+WebKit observed four. Document timing counted one body per assembly. Browser
+routing affects HTTP caching and response events cannot prove network bytes
+for worker-only fetches. Measure unrestricted browser and Worker request
+counts before assuming the full install saves 33%. Check conditional requests
+and avoid bypassing validators if repeated downloads are confirmed.
 
 ## Constraints
 
@@ -30,18 +62,21 @@ A new app build may change fingerprints and sizes.
   The `pkmds_staging_wasm_brotli` rule prefers Brotli then gzip only for WASM
   under `/_framework/` on staging.
 - Cloudflare inserted a Web Analytics beacon on HTML navigation. A request
-  with `Accept: */*` missed that change. Keep the shell hash check and
-  verify the HTML navigation response before considering promotion.
+  with `Accept: */*` missed that change. The staging-only configuration
+  rule `pkmds_staging_disable_rum` sets `disable_rum` to true. The navigation
+  response and both generic request variants now match the published file.
+  Keep the shell hash check.
 - The [Worker module](../tools/staging-brotli.mjs) has no bindings, preview
   hostname or workers.dev endpoint. The four HTTPS routes use
   `staging.pkmds.app/_framework/` plus each assembly name above and `.*`.
   Check that every route is **Fail open** in the dashboard after creation.
   In this experiment new routes defaulted to blocking on quota exhaustion.
+  The dashboard confirmed **Fail open** after saving all four routes.
   The script also passes through on exceptions. A missing, redirected or
   already encoded sibling falls back to the original request.
 - [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)
-  allows 100,000 requests per day across the account. Four initial requests
-  per document imply at most 25,000 such loads if nothing else invokes the
+  allows 100,000 requests per day across the account. Four to seven requests
+  would allow roughly 14,000–25,000 installs if nothing else invokes the
   Worker. Budget for service worker installation, retries, updates and bots.
   Do not assume one document equals one install. Quota exhaustion was not
   forced. No paid plan is needed for the prototype.
