@@ -256,6 +256,45 @@ public class BankServiceTests
     }
 
     [Theory]
+    [InlineData(21, 1, 20)]
+    [InlineData(22, 2, 1)]
+    public async Task BankTab_UnavailableRowRefillsCurrentPageOrClampsLastPage(int count, int expectedPage, int expectedCards)
+    {
+        var state = new TestAppState();
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        context.Services.AddScoped<IBankService, BankService>();
+        context.Render<MudPopoverProvider>();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var pokemon = ApplicationBenchmarkFixtures.CreatePokemon(count);
+        var summaries = pokemon.Select((p, i) => new BankSummary(i + 1, p.Species, p.Nickname, p.IsShiny,
+            p.Extension, null, null, null)).ToArray();
+        module.Setup<byte[]>("readSummaries").SetResult(JsonSerializer.SerializeToUtf8Bytes(
+            new BankService.IndexResponse(1, summaries), BankService.BankJsonContext.Default.IndexResponse));
+        var rows = pokemon.Select((p, i) => new BankService.RawEntry
+        {
+            Id = i + 1,
+            Meta = new() { Ext = p.Extension },
+            BytesBase64 = i == 20 ? "" : Convert.ToBase64String(GetStoredData(p))
+        }).ToArray();
+        void StubPage(int id, BankService.RawEntry[] records) =>
+            module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!)[0] == id)
+                .SetResult(JsonSerializer.SerializeToUtf8Bytes(records, BankService.BankJsonContext.Default.RawEntryArray));
+        StubPage(1, rows[..20]);
+        StubPage(21, rows[20..]);
+        StubPage(22, rows[21..]);
+
+        var cut = context.Render<PokemonBankTab>();
+        var pages = cut.FindComponent<MudPagination>();
+        await cut.InvokeAsync(() => pages.Instance.SelectedChanged.InvokeAsync(2));
+
+        cut.Find("details").TextContent.Should().Contain("21");
+        cut.FindAll(".bank-card").Count.Should().Be(expectedCards);
+        cut.FindComponent<MudPagination>().Instance.GetState(x => x.Selected).Should().Be(expectedPage);
+    }
+
+    [Theory]
     [InlineData("removed")]
     [InlineData("unreadable")]
     [InlineData("unchanged")]

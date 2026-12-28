@@ -137,7 +137,9 @@ public partial class PokemonBankTab : RefreshAwareComponent
                 {
                     Snackbar.Add("Some selected entries are no longer available. Review your selection.", Severity.Warning);
                 }
-                await ApplyFilterAsync();
+                filteredEntries.RemoveAll(e => page.UnreadableIds.Contains(e.Id));
+                currentPage = Math.Min(currentPage, TotalPages);
+                await UpdatePaginationAsync();
             }
         }
         catch (Exception ex) when (ex is JsonException or JSException)

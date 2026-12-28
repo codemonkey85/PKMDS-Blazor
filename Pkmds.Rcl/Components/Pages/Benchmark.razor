@@ -17,7 +17,7 @@
 @if (Suite == "bank-ui" && state == "done")
 {
     <div class="bank-tab-content" style="height: calc(100vh - 160px); flex: none;">
-        <button id="bench-reopen" @onclick="() => bankOpen++">Reopen Bank</button>
+        <button id="bench-reopen" @onclick="ReopenBankAsync">Reopen Bank</button>
         <Pkmds.Rcl.Components.MainTabPages.PokemonBankTab @key="bankOpen"/>
     </div>
 }
@@ -30,6 +30,20 @@
     private string state = "init";
     private string? error;
     private string resultJson = "";
+
+    private async Task ReopenBankAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("performance.mark", "pkmds-bank-mount");
+            bankOpen++;
+        }
+        catch (JSException ex)
+        {
+            state = "error";
+            error = ex.Message;
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -59,6 +73,10 @@
             // call site that the trimmer flags as reflection-unsafe.
 
             resultJson = JsonSerializer.Serialize(report, PkmdsJsonContext.Default.BenchmarkReport);
+            if (Suite == "bank-ui")
+            {
+                await JSRuntime.InvokeVoidAsync("performance.mark", "pkmds-bank-mount");
+            }
             state = "done";
             await JSRuntime.InvokeVoidAsync("console.log", "BENCH_RESULT_JSON:" + resultJson);
         }

@@ -188,3 +188,19 @@ by iteration count for per-open comparisons. The `bank-ui` suite imports
 all 8,000 rows, measures initial display and reopening, and checks selection,
 filtering, scrolling and unchanged backup hashes. CI uploads both reports
 with the browser smoke artifacts. Timings are observations on shared runners.
+
+[CI run 52206369390](https://github.com/codemonkey85/PKMDS-Blazor/actions/runs/52206369390)
+measured the following service operations in published Chromium. These exclude
+card rendering. The first rebuild includes writing 4,000 repaired summaries.
+
+| Operation | Iterations | Mean ms | Managed MB per call | Records decoded |
+| --- | ---: | ---: | ---: | ---: |
+| Full read | 3 | 516.9 | 26.83 | 8,000 |
+| First rebuild and page | 1 | 1,326.7 | 19.13 | 4,020 |
+| Subsequent open and page | 3 | 432.8 | 4.19 | 20 |
+
+The last subsequent open spent 279.8 ms in the JS combined-record read and
+transferred 1,343,444 bytes of UTF-8 payload. This scan remains a substantial
+cost. A separate metadata store would need its own migration and recovery
+plan. Repeated opens allocated about 84% less managed memory in this run.
+These counters exclude browser memory and do not measure peak usage.
