@@ -17,6 +17,9 @@ async function observe(page, start, label, cancel = false) {
         let previous = null;
         const observer = new MutationObserver(() => {
             const current = document.querySelector('[data-completed]')?.dataset.completed;
+            if (current == null && data.cancel !== null && data.stopped == null) {
+                data.stopped = performance.now();
+            }
             if (current == null || current === previous) return;
             previous = current;
             const now = performance.now();
@@ -39,8 +42,7 @@ async function observe(page, start, label, cancel = false) {
             if (cancel === true && stop && data.cancel === null && now - started >= 60) {
                 data.cancel = now;
                 stop.click();
-            }
-            if (data.cancel !== null && data.ack === null &&
+            } else if (data.cancel !== null && data.ack === null &&
                 (!stop || stop.disabled || document.querySelector('[data-cancelling="true"]'))) data.ack = now;
             requestAnimationFrame(frame);
         }
@@ -71,7 +73,7 @@ async function observe(page, start, label, cancel = false) {
         return {total: end - data.started, maxFrameGap: data.gap,
             itemMs: data.items.map((time, i) => (data.items[i + 1] ?? end - data.started) - time),
             cancelAck: data.ack === null ? null : data.ack - data.cancel,
-            cancelStop: data.cancel === null ? null : end - data.cancel};
+            cancelStop: data.stopped == null ? null : data.stopped - data.cancel};
     });
     if (cancel) assert.ok(result.cancelStop !== null && result.cancelAck !== null);
     if (label === 'box-complete') {
