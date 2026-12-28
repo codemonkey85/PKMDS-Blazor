@@ -84,8 +84,11 @@ before changing cleanup rules. The current sprite cache is independent.
 
 1. Inspect the Actions summary and the staging and production probe artifacts.
    Compare cache identity, shell policy, WASM hashes, response encodings, cold
-   and warm welcome times and any screenshots. Generic shell and HTML navigation checks have bounded retries
-   during propagation. Chromium and WebKit use disposable profiles. On staging
+   and warm welcome times and any screenshots. During propagation, the probe
+   retries the shell and HTML navigation checks for a limited time. It checks
+   both `/` and `/index.html`, plus the unversioned app and Bank scripts.
+   Check `updateResult` in the upgrade report if no waiting worker appears.
+   Chromium and WebKit use disposable profiles. On staging
    they hold an unsaved Trainer edit across the push, check the normal update
    and compare synthetic Bank and backup records after an offline reload.
    A new repository containing only the hostname and optional `.nojekyll`

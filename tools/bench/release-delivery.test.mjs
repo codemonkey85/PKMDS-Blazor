@@ -57,3 +57,11 @@ test('checks navigation HTML even when the generic response matches the artifact
     await assert.rejects(verifyShell('https://example.test', shell, read), assert.AssertionError);
     await verifyShell('https://example.test', shell, async () => generic);
 });
+
+test('a fresh root does not mask a stale offline entry point or script', async () => {
+    const shell = new Map(['/', '/index.html', '/js/app.js', '/js/bank.js'].map(path => [path, hash]));
+    for (const stale of ['/index.html', '/js/app.js', '/js/bank.js']) {
+        const read = async (_origin, path) => ({status: 200, headers, bytes: path === stale ? Buffer.from('old') : bytes});
+        await assert.rejects(verifyShell('https://example.test', shell, read), assert.AssertionError);
+    }
+});

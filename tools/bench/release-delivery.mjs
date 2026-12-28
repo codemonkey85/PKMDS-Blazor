@@ -13,10 +13,16 @@ export async function releaseAt(root) {
     const worker = await readFile(root + '/service-worker.js', 'utf8');
     const version = worker.match(/const CACHE_VERSION = '([\w.-]+)'/)?.[1];
     assert.ok(version, 'Missing service worker stamp');
+    const html = hash(await readFile(root + '/index.html'));
+    // The worker installs /index.html, which can age independently of /.
+    // These unversioned scripts also have to match the manifest at install.
     const shell = new Map([
         ['/service-worker.js', hash(worker)],
         ['/service-worker-assets.js', hash(script)],
-        ['/', hash(await readFile(root + '/index.html'))]
+        ['/', html],
+        ['/index.html', html],
+        ['/js/app.js', hash(await readFile(root + '/js/app.js'))],
+        ['/js/bank.js', hash(await readFile(root + '/js/bank.js'))]
     ]);
     const wasm = manifest.assets.filter(x => /^_framework\/(PKHeX\.Core|MudBlazor|Pkmds\.Rcl|dotnet\.native)\.[\w-]+\.wasm$/.test(x.url));
     assert.equal(wasm.length, 4);
@@ -76,6 +82,7 @@ export function checkResponse(response, expectedHash, encoding, wasm) {
 
 export async function verifyShell(origin, shell, read = request) {
     for (const [path, expected] of shell) {
+        console.log('Checking release file', origin, path);
         const response = await read(origin, path);
         console.log(origin, path, checkResponse(response, expected, 'identity', false));
         if (path === '/') {
