@@ -30,6 +30,31 @@ test('staging streams the published sibling once with original integrity and a n
     }
 });
 
+test('only a matching Brotli validator skips the second assembly transfer', async () => {
+    for (const [condition, expected] of [
+        ['W/"current"', 304], ['"current"', 304], ['"other,tag", W/"current"', 304],
+        ['*', 304], ['"stale"', 200], ['"other,current"', 200], ['invalid "current"', 200]
+    ]) {
+        const request = new Request(url, {headers: {'Accept-Encoding': 'br', 'If-None-Match': condition}});
+        const sibling = new Response('body', {headers: {
+            'Content-Type': 'application/octet-stream', 'Content-Length': '4',
+            ETag: '"current"', 'Cache-Control': 'max-age=600'
+        }});
+        const response = await deliver(request, async input => input === request ? fallback : sibling);
+        assert.equal(response.status, expected, condition);
+        assert.equal(response.headers.get('ETag'), '"current"');
+        assert.equal(response.headers.get('Vary'), 'Accept-Encoding');
+        assert.equal(response.headers.get('Cache-Control'), 'max-age=600');
+        if (expected === 304) {
+            assert.equal(response.body, null);
+            assert.equal(response.headers.has('Content-Length'), false);
+            assert.equal(sibling.bodyUsed, true);
+        } else {
+            assert.equal(await response.text(), 'body');
+        }
+    }
+});
+
 test('only exact staging GETs accepting Brotli can fetch siblings', async () => {
     const options = {headers: {'Accept-Encoding': 'br'}};
     const original = new Request(url, options);
@@ -39,6 +64,7 @@ test('only exact staging GETs accepting Brotli can fetch siblings', async () => 
     for (const request of [
         omitted, original, new Request(url), new Request(url, {...options, method: 'HEAD'}),
         new Request(url, {headers: {Range: 'bytes=1-2', 'Accept-Encoding': 'br'}}),
+        new Request(url, {headers: {'If-Match': '"old"', 'Accept-Encoding': 'br'}}),
         new Request(url.replace('staging.', ''), options),
         new Request(url.replace('PKHeX.Core', 'Other'), options),
         new Request(url + '.br', options),

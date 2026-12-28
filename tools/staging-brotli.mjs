@@ -15,11 +15,30 @@ function prefersBrotli(offer) {
     return brotli > 0 && brotli >= other;
 }
 
+// Compare against the selected sibling, never the gzip or identity URL.
+// Browsers can return a weak tag even when Pages supplied a strong one.
+function matchesTag(condition, tag) {
+    if (!condition) return false;
+    if (condition.trim() === '*') return true;
+    if (!tag || !/^(?:W\/)?"[^"]*"$/.test(tag)) return false;
+    const opaque = tag.replace(/^W\//, '');
+    // Commas inside quoted tags are part of the tag.
+    const item = /\s*(?:W\/)?("[^"]*")\s*(?:,|$)/y;
+    let matched = false;
+    while (item.lastIndex < condition.length) {
+        const next = item.exec(condition);
+        if (!next) return false;
+        if (next[1] === opaque) matched = true;
+    }
+    return matched;
+}
+
 export async function deliver(request, origin) {
     const url = new URL(request.url);
     const offer = request.cf ? request.cf.clientAcceptEncoding ?? '' : request.headers.get('Accept-Encoding') ?? '';
     if (url.origin !== 'https://staging.pkmds.app' || !assembly.test(url.pathname) ||
-        request.method !== 'GET' || request.headers.has('Range') || !prefersBrotli(offer)) {
+        request.method !== 'GET' || request.headers.has('Range') || request.headers.has('If-Match') ||
+        request.headers.has('If-Unmodified-Since') || !prefersBrotli(offer)) {
         return origin(request);
     }
 
@@ -39,6 +58,13 @@ export async function deliver(request, origin) {
             headers.set('Vary', 'Accept-Encoding');
             headers.set('X-PKMDS-Delivery', 'precompressed');
             headers.delete('Accept-Ranges');
+            if (matchesTag(request.headers.get('If-None-Match'), headers.get('ETag'))) {
+                await response.body.cancel();
+                headers.delete('Content-Length');
+                headers.delete('Content-Encoding');
+                headers.delete('Content-Type');
+                return new Response(null, {status: 304, headers});
+            }
             return new Response(response.body, {headers, encodeBody: 'manual'});
         }
         await response.body?.cancel();

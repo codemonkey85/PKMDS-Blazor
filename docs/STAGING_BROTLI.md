@@ -52,8 +52,12 @@ install, including repeated PKHeX.Core, Pkmds.Rcl and MudBlazor responses.
 WebKit observed four. Document timing counted one body per assembly. Browser
 routing affects HTTP caching and response events cannot prove network bytes
 for worker-only fetches. Measure unrestricted browser and Worker request
-counts before assuming the full install saves 33%. Check conditional requests
-and avoid bypassing validators if repeated downloads are confirmed.
+counts before assuming the full install saves 33%. A separate conditional GET with the
+Worker's own PKHeX.Core ETag reproduced a second 2,633,834-byte response.
+The Worker now compares If-None-Match against the selected Brotli sibling
+and returns a bodyless 304 on a match. Repeat this check with a stale tag
+as well, which must return 200 with the complete assembly. This saves bytes
+when the browser sends a validator. It does not remove a Worker invocation.
 
 ## Constraints
 
