@@ -13,6 +13,7 @@ public partial class PokemonBankTab : RefreshAwareComponent
     private IReadOnlyList<BankSummary> entries = [];
     private IReadOnlyList<long> unreadableIds = [];
     private bool readFailed;
+    private bool recheckingEmptyBank;
     private List<BankSummary> filteredEntries = [];
 
     private IBrowserFile? importFile;
@@ -129,18 +130,7 @@ public partial class PokemonBankTab : RefreshAwareComponent
 
             readFailed = false;
             paginatedEntries = page.Entries;
-            if (page.UnreadableIds.Count > 0)
-            {
-                unreadableIds = unreadableIds.Union(page.UnreadableIds).ToArray();
-                entries = entries.Where(e => !page.UnreadableIds.Contains(e.Id)).ToArray();
-                if (selectedIds.RemoveWhere(page.UnreadableIds.Contains) > 0)
-                {
-                    Snackbar.Add("Some selected entries are no longer available. Review your selection.", Severity.Warning);
-                }
-                filteredEntries.RemoveAll(e => page.UnreadableIds.Contains(e.Id));
-                currentPage = Math.Min(currentPage, TotalPages);
-                await UpdatePaginationAsync();
-            }
+            await ReconcileUnavailableAsync(page);
         }
         catch (Exception ex) when (ex is JsonException or JSException)
         {
@@ -149,6 +139,49 @@ public partial class PokemonBankTab : RefreshAwareComponent
                 readFailed = true;
             }
         }
+    }
+
+    private async Task ReconcileUnavailableAsync(BankReadResult page)
+    {
+        if (page.UnreadableIds.Count == 0 && page.MissingIds.Count == 0)
+        {
+            return;
+        }
+
+        var unavailable = page.UnreadableIds.Concat(page.MissingIds).ToHashSet();
+        unreadableIds = unreadableIds.Union(page.UnreadableIds).Except(page.MissingIds).ToArray();
+        entries = entries.Where(e => !unavailable.Contains(e.Id)).ToArray();
+        if (selectedIds.RemoveWhere(unavailable.Contains) > 0)
+        {
+            Snackbar.Add("Some selected entries are no longer available. Review your selection.", Severity.Warning);
+        }
+
+        // A different tab may have added rows while removing the last ID
+        // in this snapshot. Confirm before disabling the raw JSON backup.
+        if (IsBankEmpty && page.MissingIds.Count > 0)
+        {
+            if (recheckingEmptyBank)
+            {
+                // The index changed again. Leave Export All available.
+                readFailed = true;
+                return;
+            }
+
+            recheckingEmptyBank = true;
+            try
+            {
+                await ReloadAsync();
+            }
+            finally
+            {
+                recheckingEmptyBank = false;
+            }
+            return;
+        }
+
+        filteredEntries.RemoveAll(e => unavailable.Contains(e.Id));
+        currentPage = Math.Min(currentPage, TotalPages);
+        await UpdatePaginationAsync();
     }
 
     private Task OnPageSizeChangedAsync()
@@ -455,7 +488,17 @@ public partial class PokemonBankTab : RefreshAwareComponent
                 return result.Entries;
             }
 
-            Snackbar.Add($"Operation cancelled. Unavailable Bank IDs: {string.Join(", ", result.UnreadableIds)}. Use Export All for a full backup.", Severity.Warning);
+            await ReconcileUnavailableAsync(result);
+            if (result.UnreadableIds.Count > 0)
+            {
+                Snackbar.Add($"Operation cancelled. Use Export All to back up unreadable IDs {string.Join(", ", result.UnreadableIds)}.", Severity.Warning);
+            }
+            else if (!selectedOnly && result.MissingIds.Count > 0)
+            {
+                // A full file export can still include all surviving entries.
+                Snackbar.Add("Some entries were removed from the Bank. Only remaining Pokémon can be exported.", Severity.Warning);
+                return result.Entries;
+            }
         }
         catch (Exception ex) when (ex is JsonException or JSException)
         {

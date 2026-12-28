@@ -99,12 +99,19 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
         return DecodeEntries(DeserializeEntries(rawUtf8));
     }
 
-    private static BankReadResult DecodeEntries(RawEntry[] raw)
+    private static BankReadResult DecodeEntries(RawEntry?[] raw, long[]? requested = null)
     {
         var results = new List<BankEntry>(raw.Length);
         var unreadableIds = new List<long>();
-        foreach (var row in raw)
+        var missingIds = new List<long>();
+        foreach (var (index, row) in raw.Index())
         {
+            if (row is null && requested is not null)
+            {
+                missingIds.Add(requested[index]);
+                continue;
+            }
+
             if (row is null)
             {
                 throw new JsonException("Bank record missing its ID.");
@@ -136,7 +143,7 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
             });
         }
 
-        return new(results, unreadableIds);
+        return new(results, unreadableIds) { MissingIds = missingIds };
     }
 
     private static PKM? ReadPokemon(RawEntry row)
@@ -160,7 +167,7 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
         }
     }
 
-    private static RawEntry[] DeserializeEntries(byte[] utf8)
+    private static RawEntry?[] DeserializeEntries(byte[] utf8)
     {
         if (utf8.Length == 0)
         {
@@ -181,12 +188,12 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
                 throw;
             }
 
-            var entries = new List<RawEntry>();
+            var entries = new List<RawEntry?>();
             foreach (var item in document.RootElement.EnumerateArray())
             {
                 try
                 {
-                    entries.Add(item.Deserialize(BankJsonContext.Default.RawEntry) ?? throw new JsonException());
+                    entries.Add(item.Deserialize(BankJsonContext.Default.RawEntry));
                 }
                 catch (JsonException) when (item.ValueKind == JsonValueKind.Object &&
                                             item.TryGetProperty("id", out var key) &&

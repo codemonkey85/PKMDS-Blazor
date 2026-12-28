@@ -152,6 +152,27 @@ public class BankServiceTests
     }
 
     [Fact]
+    public async Task BankReads_SeparateConcurrentRemovalsFromUnreadableRecords()
+    {
+        await using var context = new BunitContext();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        module.Setup<byte[]>("readSummaries").SetResult("""
+            {"readMs":1,"rows":[{"id":5,"needsRepair":true},{"id":6,"needsRepair":true}]}
+            """u8.ToArray());
+        module.Setup<byte[]>("readByIds", _ => true).SetResult("""[null,{"id":6,"meta":{"ext":42}}]"""u8.ToArray());
+        await using var service = new BankService(context.Services.GetRequiredService<IJSRuntime>());
+
+        var index = await service.GetIndexAsync();
+        var page = await service.GetByIdsAsync([5, 6]);
+
+        index.Entries.Should().BeEmpty();
+        index.UnreadableIds.Should().Equal(6);
+        page.MissingIds.Should().Equal(5);
+        page.UnreadableIds.Should().Equal(6);
+        page.TotalCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Index_RepairsOnlyStaleRowsAndKeepsMatchingOrderAndRawBackup()
     {
         await using var context = new BunitContext();
@@ -222,6 +243,59 @@ public class BankServiceTests
         module.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BankTab_DeletingLastKnownRowRechecksTheIndexBeforeDisablingBackup(bool duringRepair)
+    {
+        var state = new TestAppState();
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        context.Services.AddScoped<IBankService, BankService>();
+        context.Render<MudPopoverProvider>();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var rows = ApplicationBenchmarkFixtures.CreatePokemon(2);
+        var replaced = false;
+        for (var i = 0; i < 2; i++)
+        {
+            var index = i;
+            var pokemon = rows[i];
+            var summary = new BankSummary(i + 1, pokemon.Species, pokemon.Nickname, pokemon.IsShiny,
+                pokemon.Extension, null, null, null, NeedsRepair: duringRepair && i == 0);
+            module.Setup<byte[]>("readSummaries", _ => replaced == (index == 1)).SetResult(
+                JsonSerializer.SerializeToUtf8Bytes(new BankService.IndexResponse(1, [summary]),
+                    BankService.BankJsonContext.Default.IndexResponse));
+            var record = new BankService.RawEntry
+            {
+                Id = i + 1,
+                Meta = new() { Ext = pokemon.Extension },
+                BytesBase64 = Convert.ToBase64String(GetStoredData(pokemon))
+            };
+            module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!)[0] == record.Id &&
+                call.Arguments[1] is true && (!duringRepair || index == 1) && replaced == (index == 1)).SetResult(
+                JsonSerializer.SerializeToUtf8Bytes([record], BankService.BankJsonContext.Default.RawEntryArray));
+        }
+
+        var deleted = module.Setup<byte[]>("readByIds", call => (duringRepair || replaced) &&
+            ((long[])call.Arguments[0]!)[0] == 1 && call.Arguments[1] is true);
+        var cut = context.Render<PokemonBankTab>();
+        if (!duringRepair)
+        {
+            cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0000");
+        }
+
+        replaced = true;
+        deleted.SetResult("[null]"u8.ToArray());
+        if (!duringRepair)
+        {
+            await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export .pk* Files").ClickAsync(new());
+        }
+
+        cut.WaitForAssertion(() => cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0001"));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export All").HasAttribute("disabled").Should().BeFalse();
+    }
+
     [Fact]
     public async Task BankTab_SlowerFirstPageCannotReplaceNewerFilter()
     {
@@ -256,9 +330,11 @@ public class BankServiceTests
     }
 
     [Theory]
-    [InlineData(21, 1, 20)]
-    [InlineData(22, 2, 1)]
-    public async Task BankTab_UnavailableRowRefillsCurrentPageOrClampsLastPage(int count, int expectedPage, int expectedCards)
+    [InlineData(21, 1, 20, false)]
+    [InlineData(22, 2, 1, false)]
+    [InlineData(21, 1, 20, true)]
+    [InlineData(22, 2, 1, true)]
+    public async Task BankTab_UnavailableRowRefillsCurrentPageOrClampsLastPage(int count, int expectedPage, int expectedCards, bool deleted)
     {
         var state = new TestAppState();
         var refresh = new TestRefreshService();
@@ -282,6 +358,11 @@ public class BankServiceTests
             module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!)[0] == id)
                 .SetResult(JsonSerializer.SerializeToUtf8Bytes(records, BankService.BankJsonContext.Default.RawEntryArray));
         StubPage(1, rows[..20]);
+        if (deleted)
+        {
+            rows[20] = null!;
+        }
+
         StubPage(21, rows[20..]);
         StubPage(22, rows[21..]);
 
@@ -289,7 +370,15 @@ public class BankServiceTests
         var pages = cut.FindComponent<MudPagination>();
         await cut.InvokeAsync(() => pages.Instance.SelectedChanged.InvokeAsync(2));
 
-        cut.Find("details").TextContent.Should().Contain("21");
+        if (deleted)
+        {
+            cut.FindAll("details").Should().BeEmpty();
+        }
+        else
+        {
+            cut.Find("details").TextContent.Should().Contain("21");
+        }
+
         cut.FindAll(".bank-card").Count.Should().Be(expectedCards);
         cut.FindComponent<MudPagination>().Instance.GetState(x => x.Selected).Should().Be(expectedPage);
     }

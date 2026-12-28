@@ -13,6 +13,7 @@ public sealed record BankEntry
 /// <summary>Unreadable records stay in IndexedDB and are included in the full JSON backup.</summary>
 public sealed record BankReadResult(IReadOnlyList<BankEntry> Entries, IReadOnlyList<long> UnreadableIds)
 {
+    public IReadOnlyList<long> MissingIds { get; init; } = [];
     internal int PayloadBytes { get; init; }
     public int TotalCount => Entries.Count + UnreadableIds.Count;
 }

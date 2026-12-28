@@ -16,6 +16,12 @@ Pokémon exports require readable data. Importing the JSON adds records with new
 IDs and preserves the existing collection. Restoring a record does not guarantee
 that the installed PKHeX version can interpret it.
 
+A deleted row from another tab is removed from the visible index. It is
+absent from the backup. An unreadable stored row still appears in the
+backup. Imports can recover records retaining their Bank ID and source
+save even if their payload and extension are missing. A partial selection
+requires review before sending. Whole-Bank file export skips deleted IDs.
+
 The benchmark below predates this change.
 
 ## Decision and compatibility

@@ -33,10 +33,11 @@ test('Bank JSON restores unreadable records without losing payloads or overwriti
         await bank.addPokemon('AQID', { ext: 'future', extra: 'keep this' });
         await bank.addPokemon('AQID', {});
         await bank.addPokemon('', { ext: 'pk5' });
+        await bank.addPokemon(undefined, { sourceSave: 'Trainer' });
         return new TextDecoder().decode(await bank.exportAll());
     });
     const original = JSON.parse(backup);
-    assert.equal(original.length, 4);
+    assert.equal(original.length, 5);
 
     const destination = await freshBank();
     const contents = page => page.evaluate(async () => JSON.parse(new TextDecoder().decode(await bank.exportAll())));
@@ -46,7 +47,7 @@ test('Bank JSON restores unreadable records without losing payloads or overwriti
     assert.equal(imported, original.length);
     const restored = await contents(destination);
     assert.deepEqual(restored[0], existing[0]);
-    assert.deepEqual(restored.map(row => row.id), [1, 2, 3, 4, 5]);
+    assert.deepEqual(restored.map(row => row.id), [1, 2, 3, 4, 5, 6]);
     const withoutId = ({ id, ...record }) => record;
     assert.deepEqual(restored.slice(1).map(withoutId), original.map(withoutId));
 
@@ -58,11 +59,16 @@ test('Bank JSON restores unreadable records without losing payloads or overwriti
         const updates = [{id: 2, bytesBase64: 'changed', meta: {ext: 'pk9', species: 25}}];
         await bank.cacheSummaries(new TextEncoder().encode(JSON.stringify(updates)));
         const afterRace = parse(await bank.readSummaries());
-        return {initial, afterRace, batch: parse(await bank.readByIds([5, 2, 42]))};
+        return {
+            initial, afterRace,
+            legacy: parse(await bank.readByIds([5, 2, 42])),
+            batch: parse(await bank.readByIds([5, 2, 42], true))
+        };
     });
     assert.ok(indexed.initial.rows.every(row => row.needsRepair && !('bytesBase64' in row)));
     assert.deepEqual(indexed.afterRace.rows, indexed.initial.rows);
-    assert.deepEqual(indexed.batch, [restored[4], restored[1], {id: 42}]);
+    assert.deepEqual(indexed.legacy, [restored[4], restored[1], {id: 42}]);
+    assert.deepEqual(indexed.batch, [restored[4], restored[1], null]);
     assert.deepEqual(await contents(destination), restored);
 
     const mixed = await freshBank();
@@ -86,6 +92,29 @@ test('Bank JSON restores unreadable records without losing payloads or overwriti
     assert.equal(result.rows[2].needsRepair, true);
     assert.ok(result.rows.every(row => !('bytesBase64' in row)));
     assert.deepEqual(result.remaining.map(row => row.id), [1, 3]);
+
+    const reserved = await freshBank();
+    const writes = await reserved.evaluate(async () => {
+        const encode = rows => new TextEncoder().encode(JSON.stringify(rows));
+        const meta = {ext: 'pk9', species: 25, nickname: 'Pika', isShiny: false};
+        await bank.importAll(encode([{bytesBase64: 'AQID', meta, _pkmdsSearch: {keep: true}}]));
+        const put = IDBObjectStore.prototype.put;
+        let count = 0;
+        try {
+            IDBObjectStore.prototype.put = function (...args) {
+                count++;
+                return put.apply(this, args);
+            };
+            for (let i = 0; i < 2; i++) {
+                await bank.cacheSummaries(encode([{id: 1, bytesBase64: 'AQID', meta}]));
+            }
+        } finally {
+            IDBObjectStore.prototype.put = put;
+        }
+        return count;
+    });
+    assert.equal(writes, 0);
+    assert.deepEqual((await contents(reserved))[0]._pkmdsSearch, {keep: true});
 
     // A mixed file with an unrelated object must fail before the first insert.
     await assert.rejects(destination.evaluate(rows =>

@@ -177,7 +177,10 @@ function isBankRecord(entry) {
     return entry !== null &&
         typeof entry === "object" &&
         !Array.isArray(entry) &&
-        (Object.hasOwn(entry, "bytesBase64") || typeof entry.meta?.ext === "string");
+        (Object.hasOwn(entry, "bytesBase64") || typeof entry.meta?.ext === "string" ||
+            // Export All includes damaged rows. Keep a recognizable Bank
+            // record even if both its payload and extension went missing.
+            (Number.isSafeInteger(entry.id) && entry.id > 0 && typeof entry.meta?.sourceSave === "string"));
 }
 
 export async function importAll(jsonBytes) {
@@ -242,8 +245,9 @@ function stamp(row, fields) {
 }
 
 function setSummary(row, fields) {
-    if (Object.hasOwn(row, cacheKey) && !(row[cacheKey] instanceof Map)) return;
+    if (Object.hasOwn(row, cacheKey) && !(row[cacheKey] instanceof Map)) return false;
     row[cacheKey] = new Map([['v1', fields], ['stamp', stamp(row, fields)]]);
+    return true;
 }
 
 function newRow(bytesBase64, meta, addedAt) {
@@ -275,14 +279,16 @@ export async function readSummaries() {
 }
 
 // Requests are queued synchronously to keep the transaction alive in WebKit.
-// Return a placeholder for missing IDs so callers can report partial reads.
-export async function readByIds(ids) {
+// A null slot means a concurrent deletion. A stored ID-only row is still unreadable.
+// Old tabs still require a record with an ID for every requested position.
+export async function readByIds(ids, distinguishMissing = false) {
     const db = await openDb();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE, 'readonly');
         const store = tx.objectStore(STORE);
         const requests = ids.map(id => store.get(id));
-        tx.oncomplete = () => resolve(encode(requests.map((r, i) => r.result ? original(r.result) : {id: ids[i]})));
+        tx.oncomplete = () => resolve(encode(requests.map((r, i) =>
+            r.result === undefined ? (distinguishMissing ? null : {id: ids[i]}) : original(r.result))));
         tx.onabort = () => reject(tx.error ?? new Error('Bank read aborted'));
     });
 }
@@ -301,8 +307,7 @@ export async function cacheSummaries(json) {
                 const row = request.result;
                 if (!row || row.bytesBase64 !== update.bytesBase64 || row.meta?.ext !== update.meta.ext) return;
                 const {species, nickname, isShiny} = update.meta;
-                setSummary(row, [species, nickname, isShiny]);
-                store.put(row);
+                if (setSummary(row, [species, nickname, isShiny])) store.put(row);
             };
         }
         tx.oncomplete = () => resolve();

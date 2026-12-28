@@ -199,6 +199,51 @@ public class LegalizationOutcomeTests
         app.Legalization.Current.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    public async Task ReportScanStopsAtTheFirstYieldAfterDisposalOrSaveReplacement(bool dispose, int stopAt)
+    {
+        var save = new SAV3E();
+        ParseSettings.InitFromSaveFileData(save);
+        var state = new TestAppState { SaveFile = save };
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var ctx = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        ctx.Render<MudPopoverProvider>();
+        var cut = ctx.Render<LegalityReportTab>();
+        var yields = 0;
+        cut.Instance.YieldScanAsync = () =>
+        {
+            if (++yields == stopAt)
+            {
+                if (dispose)
+                {
+                    cut.Instance.Dispose();
+                }
+                else
+                {
+                    state.SaveFile = new SAV3E();
+                }
+            }
+
+            return Task.CompletedTask;
+        };
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Run Legality Report")
+            .ClickAsync(new MouseEventArgs());
+        yields.Should().Be(stopAt);
+        cut.Markup.Should().NotContain("Re-run Report");
+        if (!dispose)
+        {
+            await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Run Legality Report")
+                .ClickAsync(new MouseEventArgs());
+            cut.Markup.Should().Contain("Re-run Report");
+        }
+    }
+
     [Fact]
     public async Task ReportBatchDisposalCancelsPendingResultWithoutWriting()
     {

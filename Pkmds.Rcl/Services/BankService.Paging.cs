@@ -4,7 +4,9 @@ public partial class BankService
 {
     private const int BatchSize = 200;
 
-    public async Task<BankIndex> GetIndexAsync()
+    public Task<BankIndex> GetIndexAsync() => ReadIndexAsync(retryIfEmptied: true);
+
+    private async Task<BankIndex> ReadIndexAsync(bool retryIfEmptied)
     {
         await GetModuleAsync();
         byte[] bytes;
@@ -36,6 +38,12 @@ public partial class BankService
             for (var i = 0; i < batch.Length; i++)
             {
                 var row = records[i];
+                // Another tab can remove a record between the summary and batch reads.
+                if (row is null)
+                {
+                    continue;
+                }
+
                 if (ReadPokemon(row) is not { } pokemon)
                 {
                     unreadable.Add(row.Id);
@@ -69,7 +77,20 @@ public partial class BankService
             }
         }
 
-        return new(unreadable.Count == 0 ? rows : rows.Where(x => !x.NeedsRepair).ToArray(), unreadable)
+        var readable = rebuild.Length == 0 ? rows : rows.Where(x => !x.NeedsRepair).ToArray();
+        if (rows.Length > 0 && readable.Length == 0 && unreadable.Count == 0)
+        {
+            // Every row disappeared during repair. Only a fresh index can
+            // confirm an empty Bank. Repeated churn leaves raw backup enabled.
+            if (!retryIfEmptied)
+            {
+                throw new JsonException("Bank changed during both index reads.");
+            }
+
+            return await ReadIndexAsync(retryIfEmptied: false);
+        }
+
+        return new(readable, unreadable)
         {
             Rebuilt = rebuild.Length,
             SummaryBytes = bytes.Length,
@@ -88,6 +109,7 @@ public partial class BankService
         await GetModuleAsync();
         var entries = new List<BankEntry>(ids.Length);
         var unreadable = new List<long>();
+        var missing = new List<long>();
         var transferred = 0;
         try
         {
@@ -95,25 +117,30 @@ public partial class BankService
             {
                 var bytes = await ReadBatchAsync(batch);
                 transferred += bytes.Length;
-                var result = DecodeEntries(DecodeBatch(bytes, batch));
+                var result = DecodeEntries(DecodeBatch(bytes, batch), batch);
+                missing.AddRange(result.MissingIds);
                 entries.AddRange(result.Entries);
                 unreadable.AddRange(result.UnreadableIds);
             }
         }
         catch (JSException ex) when (ex.Message.Contains("is not a function", StringComparison.OrdinalIgnoreCase))
         {
-            var all = (await GetAllAsync()).Entries.ToDictionary(e => e.Id);
-            return new(ids.Where(all.ContainsKey).Select(id => all[id]).ToArray(),
-                ids.Where(id => !all.ContainsKey(id)).ToArray());
+            var backup = await GetAllAsync();
+            var all = backup.Entries.ToDictionary(e => e.Id);
+            var damaged = backup.UnreadableIds.ToHashSet();
+            return new(ids.Where(all.ContainsKey).Select(id => all[id]).ToArray(), ids.Where(damaged.Contains).ToArray())
+            {
+                MissingIds = ids.Where(id => !all.ContainsKey(id) && !damaged.Contains(id)).ToArray()
+            };
         }
 
-        return new(entries, unreadable) { PayloadBytes = transferred };
+        return new(entries, unreadable) { PayloadBytes = transferred, MissingIds = missing };
     }
 
-    private static RawEntry[] DecodeBatch(byte[] bytes, long[] ids)
+    private static RawEntry?[] DecodeBatch(byte[] bytes, long[] ids)
     {
         var rows = DeserializeEntries(bytes);
-        if (rows.Length != ids.Length || rows.Where((row, i) => row is null || row.Id != ids[i]).Any())
+        if (rows.Length != ids.Length || rows.Where((row, i) => row is not null && row.Id != ids[i]).Any())
         {
             throw new JsonException("Unexpected Bank record count or order.");
         }
@@ -121,7 +148,7 @@ public partial class BankService
         return rows;
     }
 
-    private ValueTask<byte[]> ReadBatchAsync(long[] ids) => module!.InvokeAsync<byte[]>("readByIds", ids);
+    private ValueTask<byte[]> ReadBatchAsync(long[] ids) => module!.InvokeAsync<byte[]>("readByIds", ids, true);
 
     internal sealed record IndexResponse(double ReadMs, BankSummary[] Rows);
 }

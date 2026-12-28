@@ -17,7 +17,12 @@ public partial class PokemonSlotComponent : IDisposable
     private string? failedOverviewSpritePath;
     private string? failedOverviewItemPath;
 
+    private bool disposed;
+    private bool indicatorQueued;
     private LegalityStatus? legalityStatus;
+    private (DateOnly Local, DateOnly Go) legalityDates;
+    private (DateOnly Local, DateOnly Go) CurrentDates =>
+        (AppState as ISlotLegalityHost)?.SlotLegality?.CurrentDates ?? SlotLegalityCache.CaptureDates(TimeProvider.System);
 
     [Parameter]
     [EditorRequired]
@@ -51,6 +56,7 @@ public partial class PokemonSlotComponent : IDisposable
 
     public void Dispose()
     {
+        disposed = true;
         RefreshService.OnAppStateChanged -= RefreshSlot;
         RefreshService.OnSelectionChanged -= RefreshSelection;
         RefreshService.OnSpritesChanged -= RefreshSprite;
@@ -163,9 +169,48 @@ public partial class PokemonSlotComponent : IDisposable
 
     private void RefreshSelection()
     {
-        if (rendered.Selection != GetClass())
+        // Another slot may already have refreshed the shared cache after midnight.
+        // Compare against the dates used for this indicator, even if its CSS is unchanged.
+        var selectionChanged = rendered.Selection != GetClass();
+        if (legalityStatus.HasValue && legalityDates != CurrentDates)
+        {
+            if (selectionChanged || AppState is not ISlotLegalityHost { SlotLegality: { } cache })
+            {
+                ComputeLegalityValid();
+                StateHasChanged();
+                return;
+            }
+
+            if (!indicatorQueued)
+            {
+                indicatorQueued = true;
+                cache.QueueIndicator(() => RefreshIndicator(cache));
+            }
+        }
+
+        if (selectionChanged)
         {
             StateHasChanged();
+        }
+    }
+
+    private void RefreshIndicator(SlotLegalityCache cache)
+    {
+        indicatorQueued = false;
+        if (disposed || (AppState as ISlotLegalityHost)?.SlotLegality != cache ||
+            !legalityStatus.HasValue || legalityDates == CurrentDates)
+        {
+            return;
+        }
+
+        try
+        {
+            ComputeLegalityValid();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _ = DispatchExceptionAsync(ex);
         }
     }
 
@@ -191,6 +236,7 @@ public partial class PokemonSlotComponent : IDisposable
             return;
         }
 
+        legalityDates = CurrentDates;
         legalityStatus = AppService.GetSlotLegality(pokemon, BoxNumber, SlotNumber, IsPartySlot);
     }
 
