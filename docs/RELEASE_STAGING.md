@@ -64,6 +64,22 @@ sizes and can miss worker-only requests. Compare response events separately
 and do not infer duplicate transfers from cache hits. Welcome timings include
 automation overhead and serve as a proxy for startup.
 
+## Offline storage checks
+
+The Actions summary and each browser report's `storage` array show the
+cache names, entry counts, readable body bytes and unknown sizes in the
+disposable profile. Compare the previous build, waiting update, explicit
+reload with the second tab still open, and offline reload after closing it.
+Fresh installs are also measured separately. Browser origin estimates can
+include IndexedDB and browser overhead. Neither figure is a download size.
+
+Two release caches are expected while the old tab is still open. The next
+controlled load after that tab closes must leave one current app cache,
+one live document lease and no `pokeapi-sprites-v1`. Unknown clients or
+pending updates deliberately defer cleanup in real profiles. A retained
+cache in a probe needs investigation. Check the worker state and leases
+before changing cleanup rules. The current sprite cache is independent.
+
 ## Verification and recovery
 
 1. Inspect the Actions summary and the staging and production probe artifacts.
