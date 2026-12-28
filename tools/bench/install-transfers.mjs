@@ -52,6 +52,7 @@ export function summarize(log, host, paths) {
         const stream = streams.get(key);
         if (!stream) continue;
         const {record} = stream;
+        if (params.fin) stream.complete = true;
         if (type === types.HTTP2_SESSION_RECV_DATA) {
             assert.ok(Number.isSafeInteger(params.size) && params.size >= 0);
             stream.phase.bytes += params.size;
@@ -71,7 +72,8 @@ export function summarize(log, host, paths) {
         assert.ok(cold.assemblies.some(r => r.path === path && r.status === 200 && r.bytes > 0),
             'Missing assembly transfer ' + path);
     }
-    for (const {record} of streams.values()) {
+    for (const {record, complete} of streams.values()) {
+        assert.ok(complete, 'Unfinished HTTP/2 stream');
         assert.ok([200, 304].includes(record.status), 'Incomplete or unsuccessful HTTP/2 stream: ' + record.status);
         if (record.status === 304) assert.equal(record.bytes, 0);
         else if (record.length >= 0) assert.equal(record.bytes, record.length, 'Incomplete response body');

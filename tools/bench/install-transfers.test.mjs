@@ -13,9 +13,9 @@ const send = (id, stream, url, authority = host) => event(id, 1, {
     stream_id: stream, headers: [':authority: ' + authority, ':path: ' + url]
 });
 const response = (id, stream, status, headers = []) => event(id, 2, {
-    stream_id: stream, headers: [':status: ' + status, ...headers]
+    stream_id: stream, fin: status === 304, headers: [':status: ' + status, ...headers]
 });
-const data = (id, stream, size) => event(id, 3, {stream_id: stream, size});
+const data = (id, stream, size, fin = true) => event(id, 3, {stream_id: stream, size, fin});
 const run = events => summarize({constants: {logEventTypes}, events}, host, [path]);
 
 test('counts interleaved network bodies and bodyless revalidations by session and stream', () => {
@@ -23,7 +23,7 @@ test('counts interleaved network bodies and bodyless revalidations by session an
         send(1, 1, path), send(2, 1, path), send(3, 1, path, 'elsewhere.test'),
         response(2, 1, 304, ['content-length: 100']), response(3, 1, 200), data(3, 1, 999),
         response(1, 1, 200, ['content-length: 100', 'content-encoding: br', 'x-pkmds-delivery: precompressed']),
-        data(1, 1, 60), data(1, 1, 40), send(1, 3, '/'), response(1, 3, 200), data(1, 3, 15),
+        data(1, 1, 60, false), data(1, 1, 40), send(1, 3, '/'), response(1, 3, 200), data(1, 3, 15),
         send(1, 5, marker), response(1, 5, 200), data(1, 5, 88),
         send(1, 7, path), response(1, 7, 304)
     ]);
@@ -46,6 +46,8 @@ test('distinguishes duplicate transfers from a second request with no body', () 
 test('rejects missing boundaries, unmeasured assemblies and incomplete responses', () => {
     const end = send(1, 3, marker);
     assert.throws(() => run([]), /boundary/);
+    assert.throws(() => run([send(1, 1, path), response(1, 1, 200), data(1, 1, 42, false), end]), /Unfinished/);
+    assert.throws(() => run([event(1, 4, {headers: ['Host: ' + host]})]), /HTTP\/1/);
     assert.throws(() => run([end]), /Missing assembly/);
     assert.throws(() => run([send(1, 1, path), response(1, 1, 200, ['content-length: 50']),
         data(1, 1, 42), end]), /Incomplete response/);

@@ -29,6 +29,12 @@ async function edit(context, origin) {
     await money.press('Tab');
     assert.equal((await money.inputValue()).replace(/\D/g, ''), '1234');
     const editMs = Math.round(performance.now() - start);
+    // Prove that binding committed the edit, beyond the input's DOM value.
+    const tabs = page.locator('.save-file-outer-tabs');
+    await tabs.getByText('Party / Box', {exact: true}).first().click();
+    await money.waitFor({state: 'detached'});
+    await tabs.getByText('Trainer', {exact: true}).first().click();
+    assert.equal((await money.inputValue()).replace(/\D/g, ''), '1234');
     const cache = await within(page.evaluate(async () => {
         await navigator.serviceWorker.ready;
         return (await caches.keys()).filter(name => name.startsWith('offline-cache-'));
