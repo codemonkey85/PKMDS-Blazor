@@ -57,7 +57,9 @@ Worker's own PKHeX.Core ETag reproduced a second 2,633,834-byte response.
 The Worker now compares If-None-Match against the selected Brotli sibling
 and returns a bodyless 304 on a match. Repeat this check with a stale tag
 as well, which must return 200 with the complete assembly. This saves bytes
-when the browser sends a validator. It does not remove a Worker invocation.
+when the browser sends a validator. Empty list members are ignored. Without
+If-None-Match, a valid If-Modified-Since is checked against the selected
+sibling's Last-Modified date. It does not remove a Worker invocation.
 
 ## Constraints
 

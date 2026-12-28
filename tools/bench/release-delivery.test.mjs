@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {releaseProxy} from './release-proxy.mjs';
 import {test} from 'node:test';
 import {brotliCompressSync, gzipSync} from 'node:zlib';
-import {checkResponse} from './release-delivery.mjs';
+import {checkResponse, verifyShell} from './release-delivery.mjs';
 
 const bytes = Buffer.from('synthetic release probe');
 const hash = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
@@ -46,4 +46,14 @@ test('the browser proxy refuses off-site worker tunnels', async t => {
     const [response, socket] = await once(req, 'connect');
     socket.destroy();
     assert.equal(response.statusCode, 403);
+});
+
+test('checks navigation HTML even when the generic response matches the artifact', async () => {
+    const shell = new Map([['/', hash]]);
+    const generic = {status: 200, headers, bytes};
+    const read = async (_origin, _path, _encoding, navigation) => navigation
+        ? {...generic, bytes: Buffer.concat([bytes, Buffer.from('<script></script>')])}
+        : generic;
+    await assert.rejects(verifyShell('https://example.test', shell, read), assert.AssertionError);
+    await verifyShell('https://example.test', shell, async () => generic);
 });

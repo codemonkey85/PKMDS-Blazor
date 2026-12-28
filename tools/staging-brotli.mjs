@@ -23,7 +23,7 @@ function matchesTag(condition, tag) {
     if (!tag || !/^(?:W\/)?"[^"]*"$/.test(tag)) return false;
     const opaque = tag.replace(/^W\//, '');
     // Commas inside quoted tags are part of the tag.
-    const item = /\s*(?:W\/)?("[^"]*")\s*(?:,|$)/y;
+    const item = /\s*(?:(?:W\/)?("[^"]*")\s*)?(?:,|$)/y;
     let matched = false;
     while (item.lastIndex < condition.length) {
         const next = item.exec(condition);
@@ -31,6 +31,20 @@ function matchesTag(condition, tag) {
         if (next[1] === opaque) matched = true;
     }
     return matched;
+}
+
+function unchanged(request, headers) {
+    // If-None-Match takes precedence even if the tag is stale or malformed.
+    if (request.headers.has('If-None-Match')) {
+        return matchesTag(request.headers.get('If-None-Match'), headers.get('ETag'));
+    }
+    const since = request.headers.get('If-Modified-Since');
+    const modified = headers.get('Last-Modified');
+    if (!since || !modified) return false;
+    // Only trust full HTTP dates, not permissive Date.parse inputs like "1".
+    const limit = new Date(since);
+    const last = new Date(modified);
+    return limit.toUTCString() === since && last.toUTCString() === modified && last <= limit;
 }
 
 export async function deliver(request, origin) {
@@ -58,7 +72,7 @@ export async function deliver(request, origin) {
             headers.set('Vary', 'Accept-Encoding');
             headers.set('X-PKMDS-Delivery', 'precompressed');
             headers.delete('Accept-Ranges');
-            if (matchesTag(request.headers.get('If-None-Match'), headers.get('ETag'))) {
+            if (unchanged(request, headers)) {
                 await response.body.cancel();
                 headers.delete('Content-Length');
                 headers.delete('Content-Encoding');

@@ -25,6 +25,7 @@ on:
 concurrency:
   group: pkmds-pages-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   publish:
@@ -119,6 +120,11 @@ jobs:
           ref: main
           path: staging-repo
           ssh-key: ${{ secrets.STAGING_DEPLOY_KEY }}
+      - name: Guard against an obsolete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/check-release.mjs
+
       - name: Exercise the previous build, deploy and check the upgrade and fresh installs
         env:
           STAGING_ENCODING: ${{ vars.STAGING_ENCODING || 'gzip' }}
@@ -155,6 +161,11 @@ jobs:
         with:
           name: ${{ needs.publish.outputs.name }}
           artifact-id: ${{ needs.publish.outputs.id }}
+      - name: Guard against an obsolete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/check-release.mjs
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5.0.1
@@ -204,6 +215,11 @@ jobs:
 
       - name: Zip publish output
         run: cd functions-publish && zip -r ../functions.zip .
+
+      - name: Guard against an obsolete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/check-release.mjs
 
       - name: Azure login
         uses: azure/login@v3

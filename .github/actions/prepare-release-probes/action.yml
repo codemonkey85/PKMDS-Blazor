@@ -20,8 +20,3 @@ runs:
         cd tools/bench
         npm ci --ignore-scripts
         npx playwright install --with-deps chromium webkit
-    - name: Reject an obsolete release
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
