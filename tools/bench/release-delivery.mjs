@@ -7,13 +7,13 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const hash = bytes => 'sha256-' + createHash('sha256').update(bytes).digest('base64');
 
-export async function releaseAt(root) {
-    const script = await readFile(root + '/service-worker-assets.js', 'utf8');
+export async function releaseAt(root, read = readFile) {
+    const script = await read(root + '/service-worker-assets.js', 'utf8');
     const manifest = JSON.parse(script.slice(script.indexOf('{'), script.lastIndexOf('}') + 1));
-    const worker = await readFile(root + '/service-worker.js', 'utf8');
+    const worker = await read(root + '/service-worker.js', 'utf8');
     const version = worker.match(/const CACHE_VERSION = '([\w.-]+)'/)?.[1];
     assert.ok(version, 'Missing service worker stamp');
-    const html = hash(await readFile(root + '/index.html'));
+    const html = hash(await read(root + '/index.html'));
     // The worker installs /index.html, which can age independently of /.
     // These unversioned scripts also have to match the manifest at install.
     const shell = new Map([
@@ -21,8 +21,8 @@ export async function releaseAt(root) {
         ['/service-worker-assets.js', hash(script)],
         ['/', html],
         ['/index.html', html],
-        ['/js/app.js', hash(await readFile(root + '/js/app.js'))],
-        ['/js/bank.js', hash(await readFile(root + '/js/bank.js'))]
+        ['/js/app.js', hash(await read(root + '/js/app.js'))],
+        ['/js/bank.js', hash(await read(root + '/js/bank.js'))]
     ]);
     const wasm = manifest.assets.filter(x => /^_framework\/(PKHeX\.Core|MudBlazor|Pkmds\.Rcl|dotnet\.native)\.[\w-]+\.wasm$/.test(x.url));
     assert.equal(wasm.length, 4);
