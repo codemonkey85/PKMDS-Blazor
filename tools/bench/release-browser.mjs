@@ -70,35 +70,37 @@ async function probe(browser, engine, origin, label, run) {
     }
 }
 
-async function controlled(page, cache, requireLease = false) {
-    // controllerchange can fire from clients.claim() before the activate
-    // event's waitUntil promise settles. Wait for the actual controller.
-    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', null, {timeout});
+async function controlled(page, cache, handoff = false) {
+    // The first navigation during clients.claim() can observe "activating"
+    // even while the worker is already serving fetches. Require its exact
+    // cache lease before disconnecting and full activation on the next load.
+    await page.waitForFunction(allowHandoff => {
+        const state = navigator.serviceWorker.controller?.state;
+        return state === 'activated' || (allowHandoff && state === 'activating');
+    }, handoff, {timeout, polling: 100});
     const release = await page.evaluate(async () => {
         const sw = navigator.serviceWorker.controller;
         const names = (await caches.keys()).filter(key => key.startsWith('offline-cache-'));
         return {active: sw?.state, url: sw?.scriptURL, names};
     });
-    assert.equal(release.active, 'activated');
+    if (!handoff) assert.equal(release.active, 'activated');
     assert.equal(release.url, new URL('/service-worker.js', page.url()).href);
-    if (requireLease) {
-        await page.waitForFunction(async expected => {
-            const leases = await caches.open('pkmds-client-cache-leases-v1');
-            for (const request of await leases.keys()) {
-                if (await (await leases.match(request))?.text() === expected) return true;
-            }
-            return false;
-        }, cache);
-    }
+    await page.waitForFunction(async expected => {
+        const leases = await caches.open('pkmds-client-cache-leases-v1');
+        for (const request of await leases.keys()) {
+            if (await (await leases.match(request))?.text() === expected) return true;
+        }
+        return false;
+    }, cache, {timeout, polling: 100});
     assert.ok(release.names.includes(cache), 'Expected ' + cache + ', saw ' + release.names.join(', '));
 }
 
 async function offline(page, cache) {
-    await controlled(page, cache);
+    await controlled(page, cache, true);
     await page.context().setOffline(true);
     await page.reload({waitUntil: 'domcontentloaded'});
     await page.locator(welcome).waitFor();
-    await controlled(page, cache, true);
+    await controlled(page, cache);
     await page.context().setOffline(false);
 }
 
