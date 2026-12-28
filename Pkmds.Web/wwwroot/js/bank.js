@@ -77,7 +77,7 @@ export async function addPokemon(bytesBase64, meta) {
         const tx = db.transaction(STORE, "readwrite");
         const store = tx.objectStore(STORE);
         const addedAt = new Date().toISOString();
-        const request = store.add({bytesBase64, meta, addedAt});
+        const request = store.add(newRow(bytesBase64, meta, addedAt));
         let newId;
         // Capture the auto-assigned ID from the request, but resolve only after
         // the transaction commits so callers observe durable state.
@@ -102,7 +102,7 @@ export async function addRange(entries) {
         const store = tx.objectStore(STORE);
         const addedAt = new Date().toISOString();
         for (const {bytesBase64, meta} of entries) {
-            store.add({bytesBase64, meta, addedAt});
+            store.add(newRow(bytesBase64, meta, addedAt));
         }
         tx.oncomplete = () => resolve(entries.length);
         tx.onerror = (event) => reject(event.target.error);
@@ -128,7 +128,7 @@ async function getAllEntries() {
 // Legacy export — returns the raw entries array. Kept around so an older cached
 // DLL that hasn't been updated yet still works during a service-worker rollout.
 export async function getAllPokemon() {
-    return await getAllEntries();
+    return (await getAllEntries()).map(original);
 }
 
 // Returns the entries serialized as a JSON string so the .NET side can deserialize
@@ -136,7 +136,7 @@ export async function getAllPokemon() {
 // under TrimMode=full — see #896). New code should call this; getAllPokemon stays
 // for backward compatibility.
 export async function getAllPokemonJson() {
-    const entries = await getAllEntries();
+    const entries = await getAllPokemon();
     return JSON.stringify(entries);
 }
 
@@ -165,7 +165,7 @@ export async function clearAll() {
 }
 
 export async function exportAll() {
-    const entries = await getAllEntries();
+    const entries = await getAllPokemon();
     const json = JSON.stringify(entries);
     const encoder = new TextEncoder();
     // Return Uint8Array directly — .NET marshals this to byte[] without an extra
@@ -220,5 +220,92 @@ export async function importAll(jsonBytes) {
         tx.oncomplete = () => resolve(entries.length);
         tx.onerror = (event) => reject(event.target.error);
         tx.onabort = (event) => reject(event.target.error ?? new Error("Transaction aborted"));
+    });
+}
+
+// IDB v1 rows are immutable except for this disposable derived field. A Map
+// survives structured cloning but cannot be supplied by a JSON import. Never
+// replace a user field with the same name or include our Map in a backup.
+const cacheKey = '_pkmdsSearch';
+function original(row) {
+    if (row[cacheKey] instanceof Map) delete row[cacheKey];
+    return row;
+}
+
+// Detect stale cached data after payload, format or summary changes. This is
+// a cheap change detector, not an integrity or authentication mechanism.
+function stamp(row, fields) {
+    const input = row.bytesBase64 + JSON.stringify([row.meta?.ext, ...fields]);
+    let hash = 2166136261;
+    for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);
+    return hash;
+}
+
+function setSummary(row, fields) {
+    if (Object.hasOwn(row, cacheKey) && !(row[cacheKey] instanceof Map)) return;
+    row[cacheKey] = new Map([['v1', fields], ['stamp', stamp(row, fields)]]);
+}
+
+function newRow(bytesBase64, meta, addedAt) {
+    const row = {bytesBase64, meta, addedAt};
+    if (Number.isInteger(meta?.species) && typeof meta.nickname === 'string' &&
+        typeof meta.isShiny === 'boolean' && typeof meta.ext === 'string') {
+        setSummary(row, [meta.species, meta.nickname, meta.isShiny]);
+    }
+    return row;
+}
+
+function summarize(row) {
+    const cache = row[cacheKey];
+    const fields = cache instanceof Map && cache.get('v1');
+    if (!Array.isArray(fields) || typeof row.bytesBase64 !== 'string' ||
+        cache.get('stamp') !== stamp(row, fields)) return {id: row.id, needsRepair: true};
+    const [species, nickname, isShiny] = fields;
+    const {ext, tag, sourceSave} = row.meta;
+    return {id: row.id, species, nickname, isShiny, ext, tag, sourceSave, addedAt: row.addedAt};
+}
+
+const encode = value => new TextEncoder().encode(JSON.stringify(value));
+
+export async function readSummaries() {
+    const start = performance.now();
+    const rows = await getAllEntries();
+    const readMs = performance.now() - start;
+    return encode({readMs, rows: rows.map(summarize)});
+}
+
+// Requests are queued synchronously to keep the transaction alive in WebKit.
+// Return a placeholder for missing IDs so callers can report partial reads.
+export async function readByIds(ids) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readonly');
+        const store = tx.objectStore(STORE);
+        const requests = ids.map(id => store.get(id));
+        tx.oncomplete = () => resolve(encode(requests.map((r, i) => r.result ? original(r.result) : {id: ids[i]})));
+        tx.onabort = () => reject(tx.error ?? new Error('Bank read aborted'));
+    });
+}
+
+// Each batch commits independently. Compare the source in the write
+// transaction so a concurrent removal/change can never be undone.
+export async function cacheSummaries(json) {
+    const updates = JSON.parse(new TextDecoder().decode(json));
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite');
+        const store = tx.objectStore(STORE);
+        for (const update of updates) {
+            const request = store.get(update.id);
+            request.onsuccess = () => {
+                const row = request.result;
+                if (!row || row.bytesBase64 !== update.bytesBase64 || row.meta?.ext !== update.meta.ext) return;
+                const {species, nickname, isShiny} = update.meta;
+                setSummary(row, [species, nickname, isShiny]);
+                store.put(row);
+            };
+        }
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('Bank cache write aborted'));
     });
 }
