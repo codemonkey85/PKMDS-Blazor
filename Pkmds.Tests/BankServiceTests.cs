@@ -151,6 +151,43 @@ public class BankServiceTests
         context.JSInterop.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
     }
 
+    [Fact]
+    public async Task Index_RepairsOnlyStaleRowsAndKeepsMatchingOrderAndRawBackup()
+    {
+        await using var context = new BunitContext();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var pokemon = new PK9 { Species = 25, Version = GameVersion.SL, Nickname = "Eevee" };
+        var encoded = Convert.ToBase64String(GetStoredData(pokemon));
+        var repair = System.Text.Encoding.UTF8.GetBytes($$$"""
+            [{"id":2,"bytesBase64":"{{{encoded}}}","meta":{"species":133,"ext":"pk9","tag":"évent"}},
+             {"id":4,"bytesBase64":"invalid!","meta":{"ext":"pk5"}}]
+            """);
+        module.Setup<byte[]>("readSummaries").SetResult("""
+            {"readMs":1,"rows":[{"id":1,"species":133,"nickname":"Eevee","ext":"pk5","isShiny":true},
+            {"id":2,"needsRepair":true},{"id":3,"species":25,"nickname":"ピカチュウ","ext":"pk9"},
+            {"id":4,"needsRepair":true}]}
+            """u8.ToArray());
+        module.Setup<byte[]>("readByIds", _ => true).SetResult(repair);
+        module.SetupVoid("cacheSummaries", _ => true).SetVoidResult();
+        await using var service = new BankService(context.Services.GetRequiredService<IJSRuntime>());
+
+        var index = await service.GetIndexAsync();
+
+        index.Entries.Select(row => row.Id).Should().Equal(1, 2, 3);
+        index.UnreadableIds.Should().Equal(4);
+        index.Entries[0].IsShiny.Should().BeTrue();
+        index.Entries[1].Species.Should().Be(25);
+        index.Entries[1].Tag.Should().Be("évent");
+        index.Entries[2].Nickname.Should().Be("ピカチュウ");
+        var ids = module.Invocations.Single(call => call.Identifier == "readByIds").Arguments[0];
+        ids.Should().BeOfType<long[]>().Which.Should().Equal(2, 4);
+        var update = module.Invocations.Single(call => call.Identifier == "cacheSummaries").Arguments[0];
+        var rows = JsonSerializer.Deserialize((byte[])update!, BankService.BankJsonContext.Default.RawEntryArray)!;
+        rows.Should().ContainSingle().Which.BytesBase64.Should().Be(encoded);
+        rows[0].Id.Should().Be(2);
+        rows[0].Meta.Species.Should().Be(25);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -162,6 +199,8 @@ public class BankServiceTests
         await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
         context.Services.AddScoped<IBankService, BankService>();
         var module = context.JSInterop.SetupModule("./js/bank.js");
+        module.Setup<byte[]>("readSummaries").SetException(new JSException("readSummaries is not a function"));
+        module.Setup<byte[]>("readByIds", _ => true).SetException(new JSException("readByIds is not a function"));
         var encoded = Convert.ToBase64String(GetStoredData(new PK9 { Species = 25, Version = GameVersion.SL }));
         var healthy = includeReadable ? $$$""",{"id":8,"bytesBase64":"{{{encoded}}}","meta":{"ext":"pk9"}}""" : "";
         var backup = System.Text.Encoding.UTF8.GetBytes($$$"""
@@ -183,6 +222,39 @@ public class BankServiceTests
         module.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
     }
 
+    [Fact]
+    public async Task BankTab_SlowerFirstPageCannotReplaceNewerFilter()
+    {
+        var state = new TestAppState();
+        var refresh = new TestRefreshService();
+        var app = new AppService(state, refresh, new LegalizationService(state));
+        await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
+        context.Services.AddScoped<IBankService, BankService>();
+        context.Render<MudPopoverProvider>();
+        var module = context.JSInterop.SetupModule("./js/bank.js");
+        var rows = ApplicationBenchmarkFixtures.CreatePokemon(21);
+        var summaries = rows.Select((p, i) => new BankSummary(i + 1, p.Species, p.Nickname, p.IsShiny,
+            p.Extension, null, null, null)).ToArray();
+        module.Setup<byte[]>("readSummaries").SetResult(JsonSerializer.SerializeToUtf8Bytes(
+            new BankService.IndexResponse(1, summaries), BankService.BankJsonContext.Default.IndexResponse));
+        var pending = module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!).Length == 20);
+        var hit = ApplicationBenchmarkFixtures.CreateBankImport([rows[20]], [GetStoredData(rows[20])]);
+        var record = JsonSerializer.Deserialize(hit, BankService.BankJsonContext.Default.RawEntryArray)!;
+        record[0].Id = 21;
+        module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!).SequenceEqual(new long[] { 21 }))
+            .SetResult(JsonSerializer.SerializeToUtf8Bytes(record, BankService.BankJsonContext.Default.RawEntryArray));
+
+        var cut = context.Render<PokemonBankTab>();
+        var search = cut.FindComponent<MudTextField<string>>();
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("bench0020"));
+        cut.WaitForAssertion(() => cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0020"));
+        var first = rows.Take(20).ToArray();
+        await cut.InvokeAsync(() => pending.SetResult(ApplicationBenchmarkFixtures.CreateBankImport(first,
+            ApplicationBenchmarkFixtures.GetStoredBytes(first))));
+        cut.FindAll(".bank-card").Should().ContainSingle();
+        cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0020");
+    }
+
     [Theory]
     [InlineData("removed")]
     [InlineData("unreadable")]
@@ -195,6 +267,8 @@ public class BankServiceTests
         await using var context = BunitTestHelpers.CreateBunitContext(state, refresh, app);
         context.Services.AddScoped<IBankService, BankService>();
         var module = context.JSInterop.SetupModule("./js/bank.js");
+        module.Setup<byte[]>("readSummaries").SetException(new JSException("readSummaries is not a function"));
+        module.Setup<byte[]>("readByIds", _ => true).SetException(new JSException("readByIds is not a function"));
         var encoded = Convert.ToBase64String(GetStoredData(new PK9 { Species = 25, Version = GameVersion.SL }));
         var rows = Enumerable.Range(1, 4).Select(id => new BankService.RawEntry
         {

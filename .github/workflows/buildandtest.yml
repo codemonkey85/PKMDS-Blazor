@@ -75,6 +75,13 @@ jobs:
       - name: Verify Bank backup recovery in Chromium
         run: node --test tools/bench/bank-recovery.test.mjs
 
+      - name: Measure Bank reads and verify paging in isolated Chromium
+        run: |
+          for suite in bank bank-ui; do
+            node tools/bench/run-bench.mjs --label "ci-$suite" --site release/wwwroot --suite "$suite" --runs 1 --compression br
+            cat "measurements/ci-$suite.md"
+          done
+
       - name: Verify published description loading in Chromium
         run: node tools/bench/run-bench.mjs --label ci-descriptions --site release/wwwroot --suite descriptions --runs 1 --compression br --output measurements/ci-descriptions.md
 
@@ -87,6 +94,7 @@ jobs:
         with:
           name: description-browser-smoke
           path: |
+            measurements/ci-bank*
             measurements/ci-descriptions*
             measurements/ci-crypto*
           if-no-files-found: ignore

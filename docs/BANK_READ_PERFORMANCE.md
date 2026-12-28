@@ -161,3 +161,30 @@ remain in `bank-interop-before*.runtime.jsonl` and `bank-diagnostic.runtime.json
 Formatting, the solution Debug build (including tests), and JavaScript syntax
 checks passed locally. No `dotnet test` was run locally. No deployment or GitHub
 issue closure is implied by these observations.
+
+## Metadata paging (#1478)
+
+The Bank keeps summaries in .NET while open. IndexedDB still reads the combined
+v1 records in JavaScript. Only the visible page and explicit actions request
+full rows. Duplicate checks retain their full read. Search uses localized
+species names and nicknames with ordinal case-insensitive matching.
+
+New writes include derived fields in a private structured-clone Map. JSON
+imports cannot supply that Map. Legacy rows, imported rows and rows with
+changed bytes or format hints rebuild in groups of 200. Each transaction
+rechecks the bytes and format before adding the cache to an existing row.
+Interrupted work resumes on the next open. If storage is full, the current
+view can still use the in-memory results. Unreadable rows are retried on
+later opens. The raw JSON backup omits the internal Map and retains original
+fields, including stale metadata. Bump the cache version in bank.js if
+PKHeX changes how stored data is interpreted.
+
+The isolated `bank` suite compares full reads, first-page loads with 4,000
+imported rows requiring repair among 8,000 rows, and subsequent first-page
+loads. Only the first rebuild skips warm-up. The final iteration reports
+IndexedDB getAll time, UTF-8 payload size (excluding ID arguments and JS
+interop framing) and decoded row count. Divide managed allocation totals
+by iteration count for per-open comparisons. The `bank-ui` suite imports
+all 8,000 rows, measures initial display and reopening, and checks selection,
+filtering, scrolling and unchanged backup hashes. CI uploads both reports
+with the browser smoke artifacts. Timings are observations on shared runners.

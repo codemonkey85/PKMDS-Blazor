@@ -17,7 +17,8 @@
 @if (Suite == "bank-ui" && state == "done")
 {
     <div class="bank-tab-content" style="height: calc(100vh - 160px); flex: none;">
-        <Pkmds.Rcl.Components.MainTabPages.PokemonBankTab/>
+        <button id="bench-reopen" @onclick="() => bankOpen++">Reopen Bank</button>
+        <Pkmds.Rcl.Components.MainTabPages.PokemonBankTab @key="bankOpen"/>
     </div>
 }
 
@@ -25,6 +26,7 @@
     [SupplyParameterFromQuery(Name = "suite")]
     public string? Suite { get; set; }
 
+    private int bankOpen;
     private string state = "init";
     private string? error;
     private string resultJson = "";

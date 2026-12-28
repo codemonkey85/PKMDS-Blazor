@@ -9,7 +9,9 @@ export async function profileBankUi(page, baseUrl, timeout) {
     }
     const report = JSON.parse(await page.textContent('#bench-result'));
     if (report.Suite !== 'bank-ui' || report.Fixtures?.['bank-rows'] !== '8000') throw new Error('Unexpected Bank UI fixture.');
+    const seeded = performance.now();
     await waitForCards(20);
+    const firstPage = performance.now() - seeded;
     const readyMs = performance.now() - started;
     const observations = { NavigationToCardsMs: readyMs, CardsAt20: await page.locator('.bank-card').count() };
     const results = [];
@@ -25,6 +27,14 @@ export async function profileBankUi(page, baseUrl, timeout) {
     });
     if (original.Count !== 8000) throw new Error('Bank UI seed lost records.');
 
+    observations.SeedReadyToFirstPageMs = firstPage;
+    const firstCard = await page.locator('.bank-card').first().elementHandle();
+    await timed('bank-ui-reopen', async () => {
+        await page.locator('#bench-reopen').click();
+        await firstCard.waitForElementState('hidden', { timeout });
+        await waitForCards(20);
+    });
+
     const firstNickname = await page.locator('.bank-card-nickname').first().innerText();
     await timed('bank-ui-select', async () => {
         await page.locator('.bank-card input[type="checkbox"]').first().check();
@@ -37,6 +47,7 @@ export async function profileBankUi(page, baseUrl, timeout) {
     });
     await page.getByRole('button', { name: 'Previous page', exact: true }).click();
     await page.waitForFunction(previous => document.querySelector('.bank-card-nickname')?.textContent.trim() === previous, firstNickname);
+    await waitForCards(20);
     observations.SelectionSurvivedPaging = await page.locator('.bank-card input[type="checkbox"]').first().isChecked();
     if (!observations.SelectionSurvivedPaging) throw new Error('Bank selection lost across pages.');
 
@@ -54,6 +65,9 @@ export async function profileBankUi(page, baseUrl, timeout) {
     await page.getByLabel('Per page', { exact: true }).click();
     await page.getByRole('option', { name: '100', exact: true }).click();
     await waitForCards(100);
+    if (!await page.locator('.bank-card input[type="checkbox"]').first().isChecked()) {
+        throw new Error('Selection lost after filtering or resizing.');
+    }
     observations.CardsAt100 = await page.locator('.bank-card').count();
     observations.Scroll = await page.locator('.bank-card-grid').evaluate(async element => {
         const intervals = [];

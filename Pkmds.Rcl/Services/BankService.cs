@@ -96,7 +96,11 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
             rawUtf8 = await ReadLegacyEntriesAsync(module);
         }
 
-        var raw = DeserializeEntries(rawUtf8);
+        return DecodeEntries(DeserializeEntries(rawUtf8));
+    }
+
+    private static BankReadResult DecodeEntries(RawEntry[] raw)
+    {
         var results = new List<BankEntry>(raw.Length);
         var unreadableIds = new List<long>();
         foreach (var row in raw)
@@ -366,6 +370,8 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
         public string? SourceSave { get; set; }
     }
 
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+    [JsonSerializable(typeof(IndexResponse))]
     [JsonSerializable(typeof(BankMeta))]
     [JsonSerializable(typeof(BankAddEntry[]))]
     [JsonSerializable(typeof(RawEntry[]))]

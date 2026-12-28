@@ -10,16 +10,17 @@ public partial class PokemonBankTab : RefreshAwareComponent
     private readonly HashSet<long> selectedIds = [];
     private int currentPage = 1;
 
-    private IReadOnlyList<BankEntry> entries = [];
+    private IReadOnlyList<BankSummary> entries = [];
     private IReadOnlyList<long> unreadableIds = [];
     private bool readFailed;
-    private List<BankEntry> filteredEntries = [];
+    private List<BankSummary> filteredEntries = [];
 
     private IBrowserFile? importFile;
     private bool isBusy;
     private bool isLoading = true;
     private int pageSize = 20;
-    private List<BankEntry> paginatedEntries = [];
+    private int pageRequest;
+    private IReadOnlyList<BankEntry> paginatedEntries = [];
 
     private string searchText = string.Empty;
     private bool shinyOnly;
@@ -50,12 +51,16 @@ public partial class PokemonBankTab : RefreshAwareComponent
 
     private async Task ReloadAsync()
     {
+        ++pageRequest;
         isLoading = true;
+        paginatedEntries = [];
         StateHasChanged();
 
         try
         {
-            (entries, unreadableIds) = await BankService.GetAllAsync();
+            var index = await BankService.GetIndexAsync();
+            entries = index.Entries;
+            unreadableIds = index.UnreadableIds;
             readFailed = false;
         }
         catch (Exception ex) when (ex is JsonException or JSException)
@@ -80,42 +85,74 @@ public partial class PokemonBankTab : RefreshAwareComponent
             }
         }
 
-        ApplyFilter();
+        await ApplyFilterAsync();
     }
 
-    private void ApplyFilter()
+    private Task ApplyFilterAsync()
     {
-        IEnumerable<BankEntry> filtered = entries;
+        IEnumerable<BankSummary> filtered = entries;
 
         if (!string.IsNullOrWhiteSpace(searchText))
         {
             filtered = filtered.Where(e =>
                 e.SpeciesName.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
-                e.Pokemon.Nickname.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+                e.Nickname.Contains(searchText, StringComparison.OrdinalIgnoreCase));
         }
 
         if (shinyOnly)
         {
-            filtered = filtered.Where(e => e.Pokemon.IsShiny);
+            filtered = filtered.Where(e => e.IsShiny);
         }
 
         filteredEntries = [.. filtered];
         currentPage = 1;
-        UpdatePagination();
+        return UpdatePaginationAsync();
     }
 
-    private void UpdatePagination() =>
-        paginatedEntries =
-        [
-            .. filteredEntries
-                .Skip((currentPage - 1) * pageSize)
-                .Take(pageSize)
-        ];
+    private async Task UpdatePaginationAsync()
+    {
+        var request = ++pageRequest;
+        paginatedEntries = [];
+        if (isLoading || filteredEntries.Count == 0)
+        {
+            return;
+        }
 
-    private void OnPageSizeChanged()
+        var ids = filteredEntries.Skip((currentPage - 1) * pageSize).Take(pageSize).Select(e => e.Id).ToArray();
+        try
+        {
+            var page = await BankService.GetByIdsAsync(ids);
+            if (request != pageRequest)
+            {
+                return;
+            }
+
+            readFailed = false;
+            paginatedEntries = page.Entries;
+            if (page.UnreadableIds.Count > 0)
+            {
+                unreadableIds = unreadableIds.Union(page.UnreadableIds).ToArray();
+                entries = entries.Where(e => !page.UnreadableIds.Contains(e.Id)).ToArray();
+                if (selectedIds.RemoveWhere(page.UnreadableIds.Contains) > 0)
+                {
+                    Snackbar.Add("Some selected entries are no longer available. Review your selection.", Severity.Warning);
+                }
+                await ApplyFilterAsync();
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or JSException)
+        {
+            if (request == pageRequest)
+            {
+                readFailed = true;
+            }
+        }
+    }
+
+    private Task OnPageSizeChangedAsync()
     {
         currentPage = 1;
-        UpdatePagination();
+        return UpdatePaginationAsync();
     }
 
     private void ToggleSelect(long id, bool selected)
@@ -404,49 +441,57 @@ public partial class PokemonBankTab : RefreshAwareComponent
         }
     }
 
-    private async Task ExportSelectedAsync()
+    private async Task<IReadOnlyList<BankEntry>> ReadForActionAsync(bool selectedOnly)
     {
-        var selected = entries.Where(e => selectedIds.Contains(e.Id)).ToList();
-        if (selected.Count == 0)
+        var ids = entries.Where(e => !selectedOnly || selectedIds.Contains(e.Id)).Select(e => e.Id).ToArray();
+        isBusy = true;
+        try
         {
-            return;
+            var result = await BankService.GetByIdsAsync(ids);
+            if (result.UnreadableIds.Count == 0 && result.Entries.Count == ids.Length)
+            {
+                return result.Entries;
+            }
+
+            Snackbar.Add($"Operation cancelled. Unavailable Bank IDs: {string.Join(", ", result.UnreadableIds)}. Use Export All for a full backup.", Severity.Warning);
+        }
+        catch (Exception ex) when (ex is JsonException or JSException)
+        {
+            Snackbar.Add("Couldn’t read the requested Bank entries. Operation cancelled.", Severity.Error);
+        }
+        finally
+        {
+            isBusy = false;
         }
 
-        if (selected.Count == 1)
-        {
-            await ExportSingleAsync(selected[0]);
-            return;
-        }
-
-        var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Small);
-        var parameters = new DialogParameters<BankExportDialog>
-        {
-            { x => x.Entries, selected },
-            { x => x.Scope, BankExportDialog.BankExportScope.Selected }
-        };
-        await DialogService.ShowAsync<BankExportDialog>("Export Selected Pokémon", parameters, options);
+        return [];
     }
 
-    private async Task ExportAllAsync()
+    private Task ExportSelectedAsync() => ExportPokemonAsync(true);
+
+    private Task ExportAllAsync() => ExportPokemonAsync(false);
+
+    private async Task ExportPokemonAsync(bool selectedOnly)
     {
-        if (entries.Count == 0)
+        var records = await ReadForActionAsync(selectedOnly);
+        if (records.Count == 0)
         {
             return;
         }
 
-        if (entries.Count == 1)
+        if (records.Count == 1)
         {
-            await ExportSingleAsync(entries[0]);
+            await ExportSingleAsync(records[0]);
             return;
         }
 
         var options = await DialogOptionsHelper.BuildAsync(MaxWidth.Small);
         var parameters = new DialogParameters<BankExportDialog>
         {
-            { x => x.Entries, entries },
-            { x => x.Scope, BankExportDialog.BankExportScope.All }
+            { x => x.Entries, records },
+            { x => x.Scope, selectedOnly ? BankExportDialog.BankExportScope.Selected : BankExportDialog.BankExportScope.All }
         };
-        await DialogService.ShowAsync<BankExportDialog>("Export All Pokémon", parameters, options);
+        await DialogService.ShowAsync<BankExportDialog>(selectedOnly ? "Export Selected Pokémon" : "Export All Pokémon", parameters, options);
     }
 
     private async Task ExportAsync()
@@ -539,54 +584,38 @@ public partial class PokemonBankTab : RefreshAwareComponent
         StateHasChanged();
     }
 
-    private Task SendSelectedToSaveAsync()
+    private async Task SendSelectedToSaveAsync()
     {
-        try
+        if (AppState.SaveFile is not { } saveFile)
         {
-            if (AppState.SaveFile is not { } saveFile)
-            {
-                return Task.CompletedTask;
-            }
-
-            var toSend = entries.Where(e => selectedIds.Contains(e.Id)).ToList();
-            if (toSend.Count == 0)
-            {
-                return Task.CompletedTask;
-            }
-
-            // Set isBusy once around the whole batch to keep the operation atomic
-            // from the UI's perspective — no mid-loop UI flicker or re-enabled actions.
-            isBusy = true;
-            StateHasChanged();
-
-            var sent = 0;
-            foreach (var entry in toSend)
-            {
-                var (success, message) = TrySendToSaveCore(entry, saveFile);
-                if (success)
-                {
-                    sent++;
-                }
-                else
-                {
-                    Snackbar.Add(message, Severity.Error);
-                }
-            }
-
-            selectedIds.Clear();
-            isBusy = false;
-
-            if (sent > 0)
-            {
-                Snackbar.Add($"{sent} Pokémon sent to save.", Severity.Success);
-            }
-
-            StateHasChanged();
-            return Task.CompletedTask;
+            return;
         }
-        catch (Exception exception)
+
+        var toSend = await ReadForActionAsync(true);
+        if (!ReferenceEquals(saveFile, AppState.SaveFile))
         {
-            return Task.FromException(exception);
+            Snackbar.Add("The active save changed. Send cancelled.", Severity.Warning);
+            return;
+        }
+
+        var sent = 0;
+        foreach (var entry in toSend)
+        {
+            var (success, message) = TrySendToSaveCore(entry, saveFile);
+            if (success)
+            {
+                sent++;
+                selectedIds.Remove(entry.Id);
+            }
+            else
+            {
+                Snackbar.Add(message, Severity.Error);
+            }
+        }
+
+        if (sent > 0)
+        {
+            Snackbar.Add($"{sent} Pokémon sent to save.", Severity.Success);
         }
     }
 
