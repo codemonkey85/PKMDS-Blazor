@@ -1,6 +1,6 @@
 @implements IDisposable
 
-<MudPaper Outlined Class="pa-3 my-2">
+<MudPaper Outlined Class="pa-3 my-2" Style="position: sticky; top: var(--mud-appbar-height, 64px); z-index: 2">
     <div class="flex flex-wrap items-center gap-2">
         <div class="flex-1 min-w-0">
             <MudText Typo="@Typo.subtitle2">@Run.Target</MudText>
@@ -29,7 +29,11 @@
     private bool Stopping => Run.Token.IsCancellationRequested;
     private readonly PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
 
-    protected override void OnInitialized() => _ = TickAsync();
+    protected override void OnInitialized()
+    {
+        Run.ItemChanged += StateHasChanged;
+        _ = TickAsync();
+    }
 
     private async Task TickAsync()
     {
@@ -39,5 +43,9 @@
         }
     }
 
-    public void Dispose() => timer.Dispose();
+    public void Dispose()
+    {
+        Run.ItemChanged -= StateHasChanged;
+        timer.Dispose();
+    }
 }

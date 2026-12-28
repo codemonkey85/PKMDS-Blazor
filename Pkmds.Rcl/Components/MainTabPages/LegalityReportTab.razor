@@ -47,7 +47,7 @@
 
         @if (reportRun is not null)
         {
-            <LegalizationProgress Run="@reportRun"/>
+            <LegalizationProgress @key="reportRun" Run="@reportRun"/>
         }
 
         @if (hasRun || isScanning)

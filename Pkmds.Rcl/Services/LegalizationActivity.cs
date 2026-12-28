@@ -65,6 +65,7 @@ public sealed class LegalizationRun : IDisposable
     }
 
     public CancellationToken Token { get; }
+    public event Action? ItemChanged;
     public int Total { get; }
     public int Completed { get; private set; }
     public string Target { get; private set; } = string.Empty;
@@ -77,6 +78,7 @@ public sealed class LegalizationRun : IDisposable
         Completed = completed;
         Target = target;
         Status = "Checking encounters…";
+        ItemChanged?.Invoke();
         return new Attempt(this, completed);
     }
 

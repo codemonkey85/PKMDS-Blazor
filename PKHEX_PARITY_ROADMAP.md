@@ -942,7 +942,7 @@ Three parallel tracks — wiki content authoring, in-app help links (code), and 
 - [x] Implement auto-generation of legal Pokémon — `ILegalizationService` / `LegalizationService` in `Pkmds.Rcl/Services/`, singleton-registered in `Program.cs`; `LegalizationResult` record models outcome + status
 - [x] **Gen 3–5 PID↔IV correlation via ClassicEraRNG (Method 1)** — addresses discussion #629
 - [x] **Gen 8 SwSh overworld PID/IV, Gen 8b BDSP, Gen 9 Tera raids**
-- [x] Add Showdown import with auto-legality — `ShowdownImportDialog` delegates to the legalization engine (#691)
+- [x] Showdown previews await the legalization engine and retain populated best-effort results. Preview, editor, box and report operations show progress and support cancellation (#691, #1480).
 - [x] **"Legalize" button on LegalityTab** — single-PKM legalize with progress UI and `OnPokemonLegalized` callback
 - [x] **"Legalize All in Box"** toolbar action — scoped to Illegal entries only, disabled when the box is empty (#693)
 - [x] **Batch legalize from Legality Report tab** — cancel button, per-Pokémon timeout, skips save-file adapt-on-import when writing legalized PKMs, updates report entries in place; prefers Legal over Fishy outcomes; prioritises Illegal over Fishy when choosing candidates (#690)
@@ -1243,12 +1243,13 @@ Three parallel tracks — wiki content authoring, in-app help links (code), and 
 - [ ] Optimize large box rendering with virtualization
 - [ ] Implement lazy loading for sprites
 - [x] **R2 sprite hosting (#1359)** — published and checksum-verified 30,277-image versioned collection; rclone publishing with incremental server-side reuse, daily upstream change reports, reliable bundled fallbacks, and bounded on-demand offline caching. Legend Arceus uses Normal artwork in the selected HOME/Game style; form-dropdown previews also follow that setting. See [SPRITE_HOSTING.md](SPRITE_HOSTING.md) and PR #1361 for validation evidence.
-- [ ] Add caching for computed values
+- [x] Reuse slot legality indicators and box counts within the current save (#1476)
+- [x] Scope storage, selection and sprite updates and coalesce bulk writes (#1477)
 - [ ] Optimize search algorithms
-- [ ] Implement web worker for heavy computations
+- [ ] Revisit a production legalization worker only with a separate measured proposal (#1480)
 - [ ] Add progressive web app enhancements
 - [ ] Optimize bundle size
-- [ ] Implement code splitting
+- Deferred code splitting after measuring the startup cost of optional features (#1479)
 - [ ] Add performance monitoring
 
 #### 7.2a Bag/Inventory Performance (#299)

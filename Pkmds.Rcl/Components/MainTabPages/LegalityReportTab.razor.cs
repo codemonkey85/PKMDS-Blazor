@@ -2,6 +2,7 @@ namespace Pkmds.Rcl.Components.MainTabPages;
 
 public partial class LegalityReportTab : RefreshAwareComponent
 {
+    private SaveFile? scannedSave;
     private bool hasRun;
     private bool isLegalizing;
     private bool isScanning;
@@ -32,6 +33,12 @@ public partial class LegalityReportTab : RefreshAwareComponent
     {
         if (isLegalizing || AppState.SaveFile is not { } saveFile)
         {
+            return;
+        }
+
+        if (!ReferenceEquals(scannedSave, saveFile))
+        {
+            Snackbar.Add("The save changed. Run the report again before legalizing.", Severity.Warning);
             return;
         }
 
@@ -322,7 +329,7 @@ public partial class LegalityReportTab : RefreshAwareComponent
         StateHasChanged();
 
         // Yield once so the spinner renders before the CPU-bound sweep begins.
-        await Task.Yield();
+        await Task.Delay(1);
 
         var entries = new List<LegalityReportEntry>();
 
@@ -362,9 +369,15 @@ public partial class LegalityReportTab : RefreshAwareComponent
             }
 
             // Yield after every box so the progress spinner stays animated.
-            await Task.Yield();
+            await Task.Delay(1);
         }
 
+        if (!ReferenceEquals(saveFile, AppState.SaveFile))
+        {
+            isScanning = false;
+            return;
+        }
+        scannedSave = saveFile;
         legalityReportEntries = entries;
         isScanning = false;
         hasRun = true;

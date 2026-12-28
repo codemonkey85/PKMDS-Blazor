@@ -72,7 +72,7 @@
 
             @if (preview is not null)
             {
-                <LegalizationProgress Run="@preview"/>
+                <LegalizationProgress @key="preview" Run="@preview"/>
             }
 
             @if (parsedEntries.Count > 0)

@@ -2,7 +2,7 @@
 
 @if (AppService.Legalization.Current is { } activity)
 {
-    <LegalizationProgress Run="@activity"/>
+    <LegalizationProgress @key="activity" Run="@activity"/>
 }
 
 <MudGrid inert="@(AppService.Legalization.Current is not null ? "" : null)" Spacing="1"
