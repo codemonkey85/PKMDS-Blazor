@@ -259,3 +259,20 @@ The separate [legalization worker prototype](../legalization-worker/README.md)
 uses its own host, runner and output files. It is not part of the production
 site. See the [worker investigation](../../docs/LEGALIZATION_WORKER_PROTOTYPE.md)
 for cost, cancellation and integration limits.
+
+### Release probes (#1481)
+
+The Build and Test workflow runs `release-loopback.mjs` in disposable Chromium
+and WebKit contexts. Two different worker stamps use the same published files
+on one loopback origin. A generated Gen 7 save stays open with an edited money
+value while the candidate installs. The check applies the update via Reload,
+checks offline boot and the controller cache lease, and compares synthetic
+Bank and backup records. A separate fresh install runs for each browser.
+See the `release-probes` artifact for response metadata and failure screenshots.
+
+This exercises the client contract. It cannot validate live CDN propagation,
+a change between different binaries or iOS home-screen installation. For the
+device pass, install staging on iPhone and iPad in Safari, open only a synthetic
+fixture and edit Money. Confirm that an available update leaves the input
+intact until you explicitly reload. Save any changes you want to keep before
+reloading. Check Bank and backup records and relaunch in airplane mode.

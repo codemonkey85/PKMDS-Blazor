@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {get} from 'node:https';
+import {brotliDecompressSync, gunzipSync} from 'node:zlib';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const hash = bytes => 'sha256-' + createHash('sha256').update(bytes).digest('base64');
+
+export async function releaseAt(root) {
+    const script = await readFile(root + '/service-worker-assets.js', 'utf8');
+    const manifest = JSON.parse(script.slice(script.indexOf('{'), script.lastIndexOf('}') + 1));
+    const worker = await readFile(root + '/service-worker.js', 'utf8');
+    const version = worker.match(/const CACHE_VERSION = '([\w.-]+)'/)?.[1];
+    assert.ok(version, 'Missing service worker stamp');
+    const shell = new Map([
+        ['/service-worker.js', hash(worker)],
+        ['/service-worker-assets.js', hash(script)],
+        ['/', hash(await readFile(root + '/index.html'))]
+    ]);
+    const wasm = manifest.assets.filter(x => /^_framework\/(PKHeX\.Core|MudBlazor|Pkmds\.Rcl|dotnet\.native)\.[\w-]+\.wasm$/.test(x.url));
+    assert.equal(wasm.length, 4);
+    return {cache: 'offline-cache-' + manifest.version + version, version, shell, wasm};
+}
+
+// Keep wire bytes separate from the decoded entity. Fetch would transparently
+// decompress, and Content-Length may be missing on a streamed response.
+export function request(origin, path, accept = 'identity') {
+    return new Promise((resolve, reject) => {
+        const req = get(origin + path, {
+            headers: {'Accept-Encoding': accept},
+            signal: AbortSignal.timeout(45000)
+        }, res => {
+            const chunks = [];
+            res.on('data', chunk => chunks.push(chunk));
+            res.on('error', reject);
+            res.on('end', () => resolve({status: res.statusCode, headers: res.headers, bytes: Buffer.concat(chunks)}));
+        });
+        req.on('error', reject);
+    });
+}
+
+export function checkResponse(response, expectedHash, encoding, wasm) {
+    const {status, headers, bytes} = response;
+    assert.equal(status, 200);
+    const actual = headers['content-encoding'] ?? 'identity';
+    assert.equal(actual, encoding);
+    const cache = headers['cache-control'] ?? '';
+    const age = Number(cache.match(/\bmax-age=(\d+)/i)?.[1]);
+    if (wasm) {
+        assert.match(headers['content-type'] ?? '', /^application\/wasm\b/i);
+        assert.match(headers.vary ?? '', /\baccept-encoding\b/i);
+        assert.ok(age > 0 && !/no-store/i.test(cache), 'Expected cacheable assembly');
+    } else {
+        assert.ok(!/immutable/i.test(cache) && (age <= 600 || /no-cache|no-store/i.test(cache)), 'Stale shell policy: ' + cache);
+    }
+    const decoded = actual === 'br' ? brotliDecompressSync(bytes) : actual === 'gzip' ? gunzipSync(bytes) : bytes;
+    assert.equal(hash(decoded), expectedHash);
+    return {encoding: actual, bytes: bytes.length, cache};
+}
+
+export async function verifyDelivery(origin, release, encoding) {
+    assert.ok(['gzip', 'br'].includes(encoding));
+    // During propagation, retry just the small shell first. Avoid repeatedly
+    // fetching the full installation while Pages is still publishing it.
+    for (let attempt = 0; ; attempt++) {
+        try {
+            for (const [path, expected] of release.shell) {
+                const response = await request(origin, path);
+                console.log(origin, path, checkResponse(response, expected, 'identity', false));
+            }
+            break;
+        } catch (error) {
+            if (attempt >= 40) throw error;
+            console.warn('Waiting for release', release.version, error.message);
+            await delay(15000);
+        }
+    }
+    const observations = [];
+    for (const asset of release.wasm) {
+        for (const [accept, expected] of [['br, gzip', encoding], ['gzip', 'gzip'], ['identity', 'identity']]) {
+            const response = await request(origin, '/' + asset.url, accept);
+            const info = checkResponse(response, asset.hash, expected, true);
+            console.log(origin, asset.url, accept, info);
+            observations.push({url: asset.url, accept, ...info});
+        }
+    }
+    return observations;
+}

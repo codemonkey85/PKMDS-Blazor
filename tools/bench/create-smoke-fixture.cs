@@ -1,0 +1,36 @@
+#!/usr/bin/env dotnet-run
+#:property PublishAot=false
+#:project ../../Pkmds.Core/Pkmds.Core.csproj
+
+using System.Text.Json;
+using PKHeX.Core;
+
+// Never feed personal save files or storage into hosted smoke tests.
+var save = new SAV7SM
+{
+    OT = "SMOKE",
+    Version = GameVersion.SN,
+    Language = (int)LanguageID.English,
+    Money = 500,
+};
+var pokemon = new PK7
+{
+    Species = 25,
+    Nickname = "SMOKE",
+    Language = save.Language,
+    Version = save.Version,
+    OriginalTrainerName = save.OT,
+};
+pokemon.RefreshChecksum();
+save.SetBoxSlotAtIndex(pokemon, 0, 0);
+// PKHeX.Core's blank Gen 7 constructor omits the footer marker used by
+// SaveUtil. Match ApplicationBenchmarkFixtures.CreateSave.
+"FEEB"u8.CopyTo(save.Data[^0x1F0..]);
+var bytes = new byte[pokemon.SIZE_STORED];
+pokemon.WriteDecryptedDataStored(bytes);
+Directory.CreateDirectory("measurements");
+File.WriteAllText("measurements/smoke-fixture.json", JsonSerializer.Serialize(new
+{
+    save = save.Write().ToArray(),
+    pokemon = bytes
+}));

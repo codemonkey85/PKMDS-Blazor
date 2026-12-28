@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import {chromium, webkit} from 'playwright';
+import {readFile, writeFile, mkdir} from 'node:fs/promises';
+
+const timeout = 120000;
+const welcome = '.welcome-empty-state';
+const diagnostics = 'measurements/release';
+
+async function session(engine, origin, label, run) {
+    await mkdir(diagnostics, {recursive: true});
+    const browser = await engine.launch();
+    const name = label + '-' + engine.name();
+    const errors = [];
+    const events = [];
+    const context = await browser.newContext();
+    // Keep the probes read-only outside their disposable profile.
+    await context.route('**/*', route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        return url.origin === origin && ['GET', 'HEAD'].includes(request.method())
+            ? route.continue() : route.abort();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(timeout);
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => {
+        if (/critical:|Unhandled exception rendering component|Service worker registration failed|Failed to start platform/i.test(message.text())) {
+            errors.push(message.text());
+        }
+    });
+    context.on('response', response => {
+        const url = new URL(response.url());
+        if (url.origin === origin && /\.wasm$|service-worker|\/$/.test(url.pathname)) {
+            events.push({path: url.pathname, status: response.status(), serviceWorker: response.fromServiceWorker(),
+                encoding: response.headers()['content-encoding'], length: response.headers()['content-length']});
+        }
+    });
+    const report = {name, origin, version: browser.version(), events, errors};
+    try {
+        const start = performance.now();
+        await page.goto(origin, {waitUntil: 'domcontentloaded'});
+        await page.locator(welcome).waitFor();
+        report.welcomeMs = performance.now() - start;
+        await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+        if (!await page.evaluate(() => !!navigator.serviceWorker.controller)) {
+            await page.reload({waitUntil: 'domcontentloaded'});
+            await page.locator(welcome).waitFor();
+        }
+        await run(page, report);
+        assert.deepEqual(errors, []);
+        console.log(name, report.version, report.welcomeMs, 'ms to welcome');
+    } catch (error) {
+        await page.screenshot({path: diagnostics + '/' + name + '.png', timeout: 5000}).catch(() => {});
+        report.failure = String(error);
+        throw error;
+    } finally {
+        await browser.close();
+        await writeFile(diagnostics + '/' + name + '.json', JSON.stringify(report, null, 2));
+    }
+}
+
+async function controlled(page, cache, requireLease = false) {
+    const release = await page.evaluate(async () => {
+        const sw = navigator.serviceWorker.controller;
+        const names = (await caches.keys()).filter(key => key.startsWith('offline-cache-'));
+        return {active: sw?.state, url: sw?.scriptURL, names};
+    });
+    assert.equal(release.active, 'activated');
+    assert.equal(release.url, new URL('/service-worker.js', page.url()).href);
+    if (requireLease) {
+        await page.waitForFunction(async expected => {
+            const leases = await caches.open('pkmds-client-cache-leases-v1');
+            for (const request of await leases.keys()) {
+                if (await (await leases.match(request))?.text() === expected) return true;
+            }
+            return false;
+        }, cache);
+    }
+    assert.ok(release.names.includes(cache), 'Expected ' + cache + ', saw ' + release.names.join(', '));
+}
+
+async function offline(page, cache) {
+    await controlled(page, cache);
+    await page.context().setOffline(true);
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.locator(welcome).waitFor();
+    await controlled(page, cache, true);
+    await page.context().setOffline(false);
+}
+
+export async function fresh(origin, release) {
+    for (const engine of [chromium, webkit]) {
+        await session(engine, origin, 'fresh', async (page, report) => {
+            await controlled(page, release.cache);
+            const start = performance.now();
+            await page.reload({waitUntil: 'domcontentloaded'});
+            await page.locator(welcome).waitFor();
+            report.warmWelcomeMs = performance.now() - start;
+            await offline(page, release.cache);
+        });
+    }
+}
+
+async function seed(page, fixture) {
+    await page.locator(welcome + ' input[type=file]').first().setInputFiles({
+        name: 'main', mimeType: 'application/octet-stream', buffer: Buffer.from(fixture.save, 'base64')
+    });
+    await page.locator('.save-file-outer-tabs').getByText('Trainer', {exact: true}).first().click();
+    const money = page.locator('.trainer-tab-content').getByLabel('Money', {exact: true});
+    await money.fill('1234');
+    await money.press('Tab');
+    return page.evaluate(async ({save, pokemon}) => {
+        const bank = await import('/js/bank.js');
+        const backups = await import('/js/backup.js');
+        await bank.addPokemon(pokemon, {species: 25, ext: 'pk7', tag: 'release-smoke'});
+        const id = await backups.addBackup(save, {fileName: 'main'}, 'release-smoke');
+        return {id, rows: await bank.getAllPokemonJson(), backup: await backups.getBackupJson(id)};
+    }, fixture);
+}
+
+async function verifySeed(page, snapshot) {
+    const current = await page.evaluate(async id => ({
+        rows: await (await import('/js/bank.js')).getAllPokemonJson(),
+        backup: await (await import('/js/backup.js')).getBackupJson(id)
+    }), snapshot.id);
+    assert.ok(current.rows === snapshot.rows && current.backup === snapshot.backup, 'Synthetic Bank or backup changed');
+}
+
+// Hold both live pages open across the deployment. A waiting worker must
+// leave unsaved editor input alone until the user explicitly reloads.
+export async function upgrade(origin, release, deploy) {
+    assert.ok(origin === 'https://staging.pkmds.app' || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
+    const fixture = JSON.parse(await readFile('measurements/smoke-fixture.json', 'utf8'));
+    await session(chromium, origin, 'upgrade', async chromePage => {
+        const chromeSeed = await seed(chromePage, fixture);
+        await session(webkit, origin, 'upgrade', async webkitPage => {
+            const webkitSeed = await seed(webkitPage, fixture);
+            for (const page of [chromePage, webkitPage]) {
+                assert.equal(await page.evaluate(cache => caches.has(cache), release.cache), false,
+                    'The candidate cache was already present before deployment');
+            }
+            await deploy();
+            for (const [page, snapshot] of [[chromePage, chromeSeed], [webkitPage, webkitSeed]]) {
+                await page.evaluate(() => window.checkForUpdates());
+                await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+                const value = await page.locator('.trainer-tab-content').getByLabel('Money', {exact: true}).inputValue();
+                assert.equal(value.replace(/\D/g, ''), '1234');
+                await verifySeed(page, snapshot);
+                await page.getByRole('button', {name: 'Reload', exact: true}).first().click();
+                await page.locator(welcome).waitFor();
+                await offline(page, release.cache);
+                await verifySeed(page, snapshot);
+            }
+        });
+    });
+}
