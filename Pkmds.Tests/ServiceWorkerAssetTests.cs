@@ -81,11 +81,24 @@ public sealed partial class ServiceWorkerAssetTests
         {
             var workflowContents = RepoFileTestHelper.ReadAllText(".github", "workflows", workflow);
 
-            workflowContents.Should().Contain("node tools/stamp-service-worker.mjs release/wwwroot \"${{ github.run_id }}\"");
+            var stamp = workflow == "main.yml" ? "$CACHE_STAMP" : "${{ github.run_id }}";
+            workflowContents.Should().Contain($"node tools/stamp-service-worker.mjs release/wwwroot \"{stamp}\"", Exactly.Times(1));
             workflowContents.Should().NotContain("datamonsters/replace-action");
             workflowContents.Should().Contain("node tools/verify-service-worker-assets.mjs release/wwwroot");
             workflowContents.Should().Contain("node tools/sprites/verify-published.mjs");
         }
+    }
+
+    [Fact]
+    public void ProductionRequiresTheStagedArtifactAndHealthyBackend()
+    {
+        var release = RepoFileTestHelper.ReadAllText(".github", "workflows", "main.yml");
+        release.Should().Contain("CACHE_STAMP: ${{ github.run_id }}-${{ github.run_attempt }}");
+        release.Should().Contain("needs: [publish, stage, deploy_functions]");
+        release.Should().Contain("artifact-id: ${{ needs.publish.outputs.id }}", Exactly.Times(3));
+        release.Should().Contain("artifact_name: ${{ needs.publish.outputs.name }}");
+        release.Should().Contain("inputs.staging_only != true", Exactly.Times(2));
+        release.Should().Contain("cancel-in-progress: false");
     }
 
     [Fact]
