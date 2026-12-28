@@ -7,7 +7,7 @@ const timeout = 120000;
 const welcome = '.welcome-empty-state';
 const diagnostics = 'measurements/release';
 
-async function session(engine, origin, label, run) {
+export async function session(engine, origin, label, run) {
     await mkdir(diagnostics, {recursive: true});
     const boundary = await releaseProxy(origin);
     let browser;
@@ -107,7 +107,7 @@ async function offline(page, cache) {
 export async function fresh(origin, release) {
     for (const engine of [chromium, webkit]) {
         await session(engine, origin, 'fresh', async (page, report) => {
-            await controlled(page, release.cache);
+            await controlled(page, release.cache, true);
             const start = performance.now();
             await page.reload({waitUntil: 'domcontentloaded'});
             await page.locator(welcome).waitFor();

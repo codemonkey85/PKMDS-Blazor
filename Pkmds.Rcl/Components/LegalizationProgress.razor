@@ -1,0 +1,51 @@
+@implements IDisposable
+
+<MudPaper Outlined Class="pa-3 my-2" Style="position: sticky; top: var(--mud-appbar-height, 64px); z-index: 2">
+    <div class="flex flex-wrap items-center gap-2">
+        <div class="flex-1 min-w-0">
+            <MudText Typo="@Typo.subtitle2">@Run.Target</MudText>
+            <span role="status" data-completed="@Run.Completed" data-cancelling="@(Stopping ? "true" : "false")">
+                @(Stopping ? "Cancelling…" : Run.Status)
+            </span>
+        </div>
+        <span style="font-variant-numeric: tabular-nums">
+            @if (Run.Total > 1)
+            {
+                <span>@Run.Completed/@Run.Total complete · </span>
+            }
+            @Run.Elapsed.ToString(@"mm\:ss")
+        </span>
+        <MudButton Color="@Color.Error" Variant="@Variant.Outlined"
+                   title="Cancel legalization" OnClick="@Run.Cancel" Disabled="@Stopping">
+            Cancel
+        </MudButton>
+    </div>
+    <MudProgressLinear Color="@Color.Primary" Class="mt-2" Indeterminate="@(Run.Total == 1)"
+                       Value="@Run.Completed" Max="@Run.Total"/>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public LegalizationRun Run { get; set; } = null!;
+    private bool Stopping => Run.Token.IsCancellationRequested;
+    private readonly PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
+
+    protected override void OnInitialized()
+    {
+        Run.ItemChanged += StateHasChanged;
+        _ = TickAsync();
+    }
+
+    private async Task TickAsync()
+    {
+        while (await timer.WaitForNextTickAsync())
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        Run.ItemChanged -= StateHasChanged;
+        timer.Dispose();
+    }
+}

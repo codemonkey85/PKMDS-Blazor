@@ -4,10 +4,7 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
 {
     internal static bool UsesLetsGoStorage(SaveFile saveFile) => saveFile is SAV7b;
 
-    private bool isLegalizingBox;
-    private CancellationTokenSource? legalizeBoxCts;
-    private double legalizeBoxPercent;
-    private string legalizeBoxStatusText = string.Empty;
+    private LegalizationRun? boxRun;
 
     [Inject]
     private ILegalizationService LegalizationService { get; set; } = null!;
@@ -255,120 +252,116 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
             return;
         }
 
-        legalizeBoxCts?.Dispose();
-        legalizeBoxCts = new CancellationTokenSource();
-        var ct = legalizeBoxCts.Token;
-
-        isLegalizingBox = true;
-        legalizeBoxPercent = 0;
-        legalizeBoxStatusText = $"Legalizing 0/{targets.Count}…";
-        StateHasChanged();
-
-        await Task.Yield();
-
-        var successCount = 0;
-        var fishyCount = 0;
-        var failureCount = 0;
-        var processed = 0;
-        var cancelled = false;
-
-        for (var i = 0; i < targets.Count; i++)
+        using var run = AppService.Legalization.TryBegin(saveFile, targets.Count);
+        if (run is null) return;
+        boxRun = run;
+        var ct = run.Token;
+        var written = false;
+        try
         {
-            if (ct.IsCancellationRequested)
-            {
-                cancelled = true;
-                break;
-            }
+            var timeouts = 0;
+            var warnings = 0;
+            var successCount = 0;
+            var fishyCount = 0;
+            var failureCount = 0;
+            var processed = 0;
+            var cancelled = false;
 
-            var (slot, pkm) = targets[i];
-            var speciesName = AppService.GetPokemonSpeciesName(pkm.Species) ??
-                              pkm.Species.ToString(CultureInfo.InvariantCulture);
-            legalizeBoxStatusText =
-                $"Legalizing {i + 1}/{targets.Count}: {speciesName} (Slot {slot + 1})";
-            legalizeBoxPercent = (double)i / targets.Count * 100;
-            StateHasChanged();
-
-            // Task.Delay(1), not Task.Yield(): WASM single-threaded; Yield stays on the
-            // same JS macrotask so the browser can't paint or process the Cancel click.
-            try
+            for (var i = 0; i < targets.Count; i++)
             {
-                await Task.Delay(1, ct);
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled = true;
-                break;
-            }
-
-            LegalizationOutcome result;
-            try
-            {
-                // Tighter per-Pokémon timeout than the default 15s so a single slow
-                // encounter search can't stall the sweep.
-                result = await LegalizationService.LegalizeAsync(
-                    pkm,
-                    saveFile,
-                    progress: null,
-                    ct,
-                    timeoutSeconds: 3);
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled = true;
-                break;
-            }
-            catch
-            {
-                failureCount++;
-                processed++;
-                continue;
-            }
-
-            processed++;
-
-            if (result is not LegalizationSuccess success)
-            {
-                failureCount++;
-                continue;
-            }
-
-            // EntityImportSettings.None skips UpdatePKM's "adapt as if traded in" path,
-            // which can re-break handler/memory/trainer fields on a PKM we just made legal.
-            saveFile.SetBoxSlotAtIndex(success.Pokemon, box, slot, EntityImportSettings.None);
-
-            // Re-analyse the stored bytes so the counters match what the save actually holds.
-            var storedPk = saveFile.GetBoxSlotAtIndex(box, slot);
-            var storedLa = AppService.GetLegalityAnalysis(storedPk);
-            switch (LegalityUi.GetStatus(storedLa))
-            {
-                case LegalityStatus.Legal:
-                    successCount++;
+                if (!run.IsCurrent)
+                {
+                    cancelled = true;
                     break;
-                case LegalityStatus.Fishy:
-                    fishyCount++;
+                }
+
+                var (slot, pkm) = targets[i];
+                var speciesName = AppService.GetPokemonSpeciesName(pkm.Species) ??
+                                  pkm.Species.ToString(CultureInfo.InvariantCulture);
+                var progress = run.StartItem(i, $"{speciesName} · Slot {slot + 1}");
+
+                // Task.Delay(1), not Task.Yield(): WASM single-threaded; Yield stays on the
+                // same JS macrotask so the browser can't paint or process the Cancel click.
+                try
+                {
+                    await Task.Delay(1, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
                     break;
-                default:
+                }
+
+                LegalizationOutcome result;
+                try
+                {
+                    // Tighter per-Pokémon timeout than the default 15s so a single slow
+                    // encounter search can't stall the sweep.
+                    result = await LegalizationService.LegalizeAsync(
+                        pkm,
+                        saveFile,
+                        progress,
+                        ct,
+                        timeoutSeconds: 3);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                    break;
+                }
+                catch
+                {
                     failureCount++;
+                    processed++;
+                    continue;
+                }
+
+                if (!run.IsCurrent || !LegalizationRun.Unchanged(pkm, saveFile.GetBoxSlotAtIndex(box, slot)))
+                {
+                    cancelled = true;
                     break;
+                }
+                processed++;
+                if (result is LegalizationTimeout) timeouts++;
+                if (result is LegalizationHaX) warnings++;
+                if (result is not LegalizationSuccess success)
+                {
+                    failureCount++;
+                    continue;
+                }
+
+                // EntityImportSettings.None skips UpdatePKM's "adapt as if traded in" path,
+                // which can re-break handler/memory/trainer fields on a PKM we just made legal.
+                saveFile.SetBoxSlotAtIndex(success.Pokemon, box, slot, EntityImportSettings.None);
+
+                written = true;
+                // Re-analyse the stored bytes so the counters match what the save actually holds.
+                var storedPk = saveFile.GetBoxSlotAtIndex(box, slot);
+                var storedLa = AppService.GetLegalityAnalysis(storedPk);
+                switch (LegalityUi.GetStatus(storedLa))
+                {
+                    case LegalityStatus.Legal:
+                        successCount++;
+                        break;
+                    case LegalityStatus.Fishy:
+                        fishyCount++;
+                        break;
+                    default:
+                        failureCount++;
+                        break;
+                }
             }
+
+            if (boxRun is null || !ReferenceEquals(saveFile, AppState.SaveFile)) return;
+            var summary = BuildLegalizeSummary(targets.Count, processed, successCount, fishyCount, failureCount, cancelled);
+            Snackbar.Add(summary.Message + LegalizationRun.SkippedDetails(timeouts, warnings), summary.Severity);
         }
-
-        legalizeBoxPercent = 100;
-        StateHasChanged();
-
-        var summary = BuildLegalizeSummary(targets.Count, processed, successCount, fishyCount, failureCount, cancelled);
-        Snackbar.Add(summary.Message, summary.Severity);
-
-        isLegalizingBox = false;
-        legalizeBoxStatusText = string.Empty;
-        legalizeBoxPercent = 0;
-        legalizeBoxCts.Dispose();
-        legalizeBoxCts = null;
-
-        RefreshService.RefreshBoxState();
+        finally
+        {
+            boxRun = null;
+            if (written && ReferenceEquals(saveFile, AppState.SaveFile)) RefreshService.RefreshBoxState();
+        }
     }
-
-    private void CancelLegalizeBox() => legalizeBoxCts?.Cancel();
 
     private static (string Message, Severity Severity) BuildLegalizeSummary(
         int targetCount,
@@ -415,9 +408,8 @@ public partial class PokemonStorageComponent : RefreshAwareComponent
     {
         if (disposing)
         {
-            legalizeBoxCts?.Cancel();
-            legalizeBoxCts?.Dispose();
-            legalizeBoxCts = null;
+            boxRun?.Cancel();
+            boxRun = null;
         }
 
         base.Dispose(disposing);

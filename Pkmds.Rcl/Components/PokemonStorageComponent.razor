@@ -100,21 +100,9 @@
                                Icon="@Icons.Material.Filled.AutoFixHigh"
                                Variant="@Variant.Filled"
                                Color="@Color.Secondary"
-                               Disabled="@(isLegalizingBox || illegalCount == 0)"
+                               Disabled="@(boxRun is not null || illegalCount == 0)"
                                Class="m-1.5 p-1.5">
                 </MudIconButton>
-
-                @if (isLegalizingBox)
-                {
-                    <MudIconButton OnClick="@CancelLegalizeBox"
-                                   title="Cancel legalization"
-                                   ButtonType="@ButtonType.Button"
-                                   Icon="@Icons.Material.Filled.Cancel"
-                                   Variant="@Variant.Outlined"
-                                   Color="@Color.Error"
-                                   Class="m-1.5 p-1.5">
-                    </MudIconButton>
-                }
 
                 <MudIconButton OnClick="@OpenBulkImportDialog"
                                title="Bulk import .pk* files"
@@ -154,16 +142,6 @@
                 </MudIconButton>
             </div>
 
-            @if (isLegalizingBox)
-            {
-                <MudStack Spacing="1"
-                          Class="mx-3">
-                    <MudText Typo="@Typo.body2">@legalizeBoxStatusText</MudText>
-                    <MudProgressLinear Color="@Color.Secondary"
-                                       Value="@legalizeBoxPercent"
-                                       Max="100"/>
-                </MudStack>
-            }
         </div>
 
         <BoxComponent BoxNumber="@boxEdit.CurrentBox"/>

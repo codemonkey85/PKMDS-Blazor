@@ -1,7 +1,17 @@
 namespace Pkmds.Rcl.Components.Dialogs;
 
-public partial class ShowdownImportDialog
+public partial class ShowdownImportDialog : IDisposable
 {
+    [Inject] private ILegalizationService LegalizationService { get; set; } = null!;
+    private LegalizationRun? preview;
+    private bool disposed;
+
+    public void Dispose()
+    {
+        disposed = true;
+        preview?.Cancel();
+    }
+
     private string? fetchError;
     private bool importToParty;
 
@@ -22,46 +32,67 @@ public partial class ShowdownImportDialog
 
     private async Task ParseTextAsync()
     {
-        if (string.IsNullOrWhiteSpace(inputText))
+        if (disposed || isParsing || string.IsNullOrWhiteSpace(inputText) || AppState.SaveFile is not { } save)
         {
             return;
         }
 
-        isParsing = true;
         parsedEntries = [];
-        // Record which save the entries are valid for so Import can detect a mismatch
-        // (e.g. the save was swapped between parse and import).
-        parsedWithSaveFile = AppState.SaveFile;
-        StateHasChanged();
+        parsedWithSaveFile = null;
+        fetchError = null;
+        var sets = AppService.ParseShowdownText(inputText);
+        if (sets.Count == 0)
+        {
+            fetchError = "No Pokémon found. Check the Showdown text and try again.";
+            return;
+        }
+        using var run = AppService.Legalization.TryBegin(save, sets.Count);
+        if (run is null)
+        {
+            fetchError = "Wait for the current legalization to finish.";
+            return;
+        }
 
+        preview = run;
+        isParsing = true;
         try
         {
-            // Yield so the spinner paints before per-set conversion + legality analysis runs.
-            // Task.Delay(1) (not Task.Yield) because in Blazor WASM, Yield stays on the same
-            // JS macrotask and never lets the browser paint.
-            await Task.Delay(1);
-
-            var sets = AppService.ParseShowdownText(inputText);
             var entries = new List<ParsedEntry>(sets.Count);
             foreach (var set in sets)
             {
-                var pkm = AppService.ConvertShowdownSetToPkm(set);
+                var progress = run.StartItem(entries.Count, GetSetSummary(set));
+                StateHasChanged();
+                await Task.Delay(1, run.Token);
+                if (!run.IsCurrent) return;
+                var outcome = await LegalizationService.GenerateFromSetAsync(set, save, progress, run.Token);
+                if (!run.IsCurrent) return;
+                var pkm = outcome.Pokemon.Species > 0 ? outcome.Pokemon : null;
                 var (status, firstIssue) = AnalyzeLegality(pkm);
-                entries.Add(new ParsedEntry(set, pkm, status, firstIssue));
-
-                // Inter-entry yield so the browser can process input between conversions,
-                // matching the pattern used by LegalityReportTab's batch legalize sweep.
-                await Task.Delay(1);
+                var message = outcome switch
+                {
+                    LegalizationSuccess => null,
+                    LegalizationFailure failure => failure.Reason,
+                    LegalizationTimeout timeout => timeout.Reason,
+                    LegalizationHaX hax => hax.Warning
+                };
+                entries.Add(new ParsedEntry(set, pkm, status, firstIssue, message));
             }
 
+            parsedWithSaveFile = save;
             parsedEntries = entries;
+        }
+        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        {
+            // The preview is published only once all conversions finish.
         }
         finally
         {
-            // Always clear the spinner / re-enable inputs, even if conversion or analysis
-            // threw — otherwise the dialog can get stuck in "Analyzing…" forever.
+            if (!run.IsCurrent && !disposed)
+            {
+                Snackbar.Add("Preview cancelled. No Pokémon were imported.", Severity.Info);
+            }
+            preview = null;
             isParsing = false;
-            StateHasChanged();
         }
     }
 
@@ -295,7 +326,7 @@ public partial class ShowdownImportDialog
             yesText: "Overwrite",
             cancelText: "Cancel");
 
-        if (confirm != true)
+        if (confirm != true || disposed || !ReferenceEquals(sav, AppState.SaveFile))
         {
             return;
         }
@@ -367,5 +398,6 @@ public partial class ShowdownImportDialog
         ShowdownSet Set,
         PKM? Pokemon,
         LegalityStatus? Status,
-        string FirstIssue);
+        string FirstIssue,
+        string? Warning);
 }

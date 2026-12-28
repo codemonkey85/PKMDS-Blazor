@@ -2,7 +2,8 @@ namespace Pkmds.Rcl.Components.EditForms.Tabs;
 
 public partial class LegalityTab : IDisposable
 {
-    private string? legalizationProgress;
+    private LegalizationRun? activeRun;
+    private bool disposed;
 
     [Parameter]
     [EditorRequired]
@@ -78,8 +79,12 @@ public partial class LegalityTab : IDisposable
                                          Analysis is { } la &&
                                          LegalityFixService.CanAutoFixTrashBytes(Pokemon, la);
 
-    public void Dispose() =>
+    public void Dispose()
+    {
+        disposed = true;
+        activeRun?.Cancel();
         RefreshService.OnAppStateChanged -= StateHasChanged;
+    }
 
     private void ShowSuccessSnackbar(PKM legalizedPokemon, LegalizationChanges changes)
     {
@@ -120,19 +125,25 @@ public partial class LegalityTab : IDisposable
             return;
         }
 
+        using var run = AppService.Legalization.TryBegin(sav, 1);
+        if (run is null) return;
+
+        var input = Pokemon;
+        var original = input.Clone();
+        activeRun = run;
         IsLegalizing = true;
-        legalizationProgress = null;
+        var progress = run.StartItem(0, AppService.GetPokemonSpeciesName(input.Species) ?? "Pokémon");
         StateHasChanged();
 
         try
         {
-            var progress = new Progress<string>(msg =>
+            await Task.Delay(1, run.Token);
+            var result = await LegalizationService.LegalizeAsync(original.Clone(), sav, progress, run.Token);
+            if (!run.IsCurrent || !ReferenceEquals(input, Pokemon) || !LegalizationRun.Unchanged(original, input))
             {
-                legalizationProgress = msg;
-                StateHasChanged();
-            });
-
-            var result = await LegalizationService.LegalizeAsync(Pokemon, sav, progress);
+                if (!disposed) Snackbar.Add("Legalization cancelled. Your changes were kept.", Severity.Info);
+                return;
+            }
 
             // A switch expression over the closed hierarchy makes a new outcome
             // a compiler diagnostic until its editor behavior is specified.
@@ -144,11 +155,14 @@ public partial class LegalityTab : IDisposable
                 LegalizationFailure failure => ShowLegalizationWarningAsync(failure.Reason)
             });
         }
+        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        {
+            if (!disposed) Snackbar.Add("Legalization cancelled.", Severity.Info);
+        }
         finally
         {
+            activeRun = null;
             IsLegalizing = false;
-            legalizationProgress = null;
-            StateHasChanged();
         }
     }
 

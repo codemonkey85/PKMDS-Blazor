@@ -2,6 +2,8 @@
 
 public class AppService(IAppState appState, IRefreshService refreshService, ILegalizationService legalizationService) : IAppService
 {
+    public LegalizationActivity Legalization { get; } = new(appState, refreshService);
+
     private const string EnglishLang = "en";
     private const string DefaultPkmFileName = "pkm.bin";
 

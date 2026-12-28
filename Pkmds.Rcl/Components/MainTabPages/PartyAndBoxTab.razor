@@ -1,6 +1,11 @@
 @inherits RefreshAwareComponent
 
-<MudGrid Spacing="1"
+@if (AppService.Legalization.Current is { } activity)
+{
+    <LegalizationProgress @key="activity" Run="@activity"/>
+}
+
+<MudGrid inert="@(AppService.Legalization.Current is not null ? "" : null)" Spacing="1"
          Justify="@Justify.FlexStart"
          Class="@(AppState.PinnedBoxNumber is not null ? "party-box-grid pinned-box-grid" : "party-box-grid")">
     <MudItem xs="12"
