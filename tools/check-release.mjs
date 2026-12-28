@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 function ignored(path) {
     return typeof path === 'string' && (
         /\.(md|ps1|yml)$/.test(path) ||
-        /(^|\/)\.(gitignore|gitattributes)$/.test(path) ||
+        /\.(gitignore|gitattributes)$/.test(path) ||
         /^TestFiles\/[^/]+$/.test(path) ||
         ['.editorconfig', 'tools/staging-brotli.mjs', 'tools/tests/staging-brotli.test.mjs'].includes(path)
     );

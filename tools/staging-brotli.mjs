@@ -33,18 +33,34 @@ function matchesTag(condition, tag) {
     return matched;
 }
 
+// RFC 9110 section 5.6.7. Normalize the two historical wire formats,
+// then round-trip IMF-fixdate to reject loose or invalid dates.
+function httpTime(value) {
+    if (!value) return NaN;
+    const rfc850 = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d\d)-([A-Z][a-z]{2})-(\d\d) (\d\d:\d\d:\d\d) GMT$/.exec(value);
+    const asctime = /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( \d|\d\d) (\d\d:\d\d:\d\d) (\d{4})$/.exec(value);
+    if (rfc850) {
+        const [, day, date, month, shortYear, time] = rfc850;
+        const cutoff = new Date();
+        cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50);
+        let year = Math.floor(cutoff.getUTCFullYear() / 100) * 100 + Number(shortYear);
+        const stamp = () => day.slice(0, 3) + ', ' + date + ' ' + month + ' ' + year + ' ' + time + ' GMT';
+        if (Date.parse(stamp()) > cutoff.getTime()) year -= 100;
+        value = stamp();
+    } else if (asctime) {
+        const [, day, month, date, time, year] = asctime;
+        value = day + ', ' + date.replace(' ', '0') + ' ' + month + ' ' + year + ' ' + time + ' GMT';
+    }
+    const parsed = new Date(value);
+    return parsed.toUTCString() === value ? parsed.getTime() : NaN;
+}
+
 function unchanged(request, headers) {
     // If-None-Match takes precedence even if the tag is stale or malformed.
     if (request.headers.has('If-None-Match')) {
         return matchesTag(request.headers.get('If-None-Match'), headers.get('ETag'));
     }
-    const since = request.headers.get('If-Modified-Since');
-    const modified = headers.get('Last-Modified');
-    if (!since || !modified) return false;
-    // Only trust full HTTP dates, not permissive Date.parse inputs like "1".
-    const limit = new Date(since);
-    const last = new Date(modified);
-    return limit.toUTCString() === since && last.toUTCString() === modified && last <= limit;
+    return httpTime(headers.get('Last-Modified')) <= httpTime(request.headers.get('If-Modified-Since'));
 }
 
 export async function deliver(request, origin) {

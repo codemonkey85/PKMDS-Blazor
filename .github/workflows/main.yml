@@ -216,15 +216,15 @@ jobs:
       - name: Zip publish output
         run: cd functions-publish && zip -r ../functions.zip .
 
-      - name: Guard against an obsolete release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/check-release.mjs
-
       - name: Azure login
         uses: azure/login@v3
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Guard against an obsolete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/check-release.mjs
 
       - name: Configure private report-data retention
         run: |
@@ -241,6 +241,11 @@ jobs:
             echo "::error::pkmds-functions is configured for '$runtime'. Coordinate selecting .NET 11 Isolated with the backend deployment before deploying this package."
             exit 1
           fi
+
+      - name: Guard against an obsolete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/check-release.mjs
 
       - name: Deploy to Azure Functions
         run: |

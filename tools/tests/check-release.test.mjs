@@ -27,7 +27,7 @@ test('accepts current main and later changes excluded from the deployment trigge
         '**/*.gitignore', '**/*.gitattributes', '**/*.yml']);
     compare(['README.md', 'docs/start.md', '.github/workflows/main.yml', 'TestFiles/sample',
         'tools/tests/staging-brotli.test.mjs', 'tools/staging-brotli.mjs', 'build.ps1',
-        '.editorconfig', 'dir/.gitignore', '.gitattributes'].map(filename => ({filename})));
+        '.editorconfig', 'dir/.gitignore', '.gitattributes', 'templates/dotnet.gitignore', 'a.gitattributes'].map(filename => ({filename})));
 });
 
 test('rejects stale runs, renames out of the app, divergence and incomplete comparisons', () => {
@@ -46,7 +46,7 @@ test('serialize staging and production without replacing pending releases and gu
     for (const source of [main, workflow('measure-staging')]) {
         assert.match(source, /concurrency:\n  group: pkmds-pages-release\n  cancel-in-progress: false\n  queue: max/);
     }
-    for (const step of ['Exercise the previous build', 'Deploy to GitHub Pages', 'Azure login']) {
+    for (const step of ['Exercise the previous build', 'Deploy to GitHub Pages', 'Configure private report-data retention', 'Deploy to Azure Functions']) {
         assert.ok(main.includes('run: node tools/check-release.mjs\n\n      - name: ' + step), step);
     }
 });

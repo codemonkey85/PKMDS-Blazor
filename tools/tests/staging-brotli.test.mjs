@@ -101,6 +101,8 @@ test('Brotli date validation honors the selected response and defers to ETags', 
     const older = 'Sun, 27 Dec 2026 04:04:18 GMT';
     const newer = 'Tue, 29 Dec 2026 04:04:18 GMT';
     for (const [since, tag, status] of [
+        ['Monday, 28-Dec-26 04:04:18 GMT', null, 304], ['Mon Dec 28 04:04:18 2026', null, 304],
+        ['Fri Jan  1 00:00:00 2027', null, 304], ['Thu Jan  1 00:00:00 2027', null, 200],
         [modified, null, 304], [newer, null, 304], [older, null, 200],
         ['invalid', null, 200], ['2027', null, 200], [newer, '"old"', 200],
         [older, 'W/"current"', 304], [modified, 'invalid', 200]
