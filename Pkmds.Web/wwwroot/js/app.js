@@ -46,6 +46,14 @@ if (pkmdsIsEmbedded()) {
     console.info('Service worker registration skipped: embedded host mode.');
     window._swRegistrationPromise = Promise.resolve(null);
 } else if ('serviceWorker' in navigator) {
+    // A navigation can be invisible to clients.matchAll until the page runs.
+    // Signal a safe time to retry cleanup. Only the worker that actually
+    // served the cached HTML records the version, even across updates.
+    try {
+        navigator.serviceWorker.controller?.postMessage({type: 'PKMDS_DOCUMENT_LOADED'});
+    } catch (error) {
+        console.warn('Could not request offline cache cleanup.', error);
+    }
     window._swRegistrationPromise = navigator.serviceWorker.register('service-worker.js', {updateViaCache: 'none'}).then(registration => {
         console.info('Service worker registered, scope:', registration.scope);
         if (registration.waiting && navigator.serviceWorker.controller) {

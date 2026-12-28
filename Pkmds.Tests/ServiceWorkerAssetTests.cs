@@ -70,7 +70,9 @@ public sealed partial class ServiceWorkerAssetTests
         LegacyRecoveryInstallRegex().IsMatch(installHandler.Value).Should().BeTrue();
         LiveLegacyClientGuardRegex().IsMatch(serviceWorker).Should().BeTrue();
         LegacyRecoveryClientSafetyRegex().IsMatch(serviceWorker).Should().BeTrue();
-        NavigationCacheCleanupRegex().IsMatch(serviceWorker).Should().BeTrue();
+        var appScript = RepoFileTestHelper.ReadAllText("Pkmds.Web", "wwwroot", "js", "app.js");
+        appScript.Should().Contain("navigator.serviceWorker.controller?.postMessage({type: 'PKMDS_DOCUMENT_LOADED'})");
+        serviceWorker.Should().Contain("event.data?.type === 'PKMDS_DOCUMENT_LOADED'");
         serviceWorker.Should().Contain("event.waitUntil(self.skipWaiting())");
     }
 
@@ -162,9 +164,6 @@ public sealed partial class ServiceWorkerAssetTests
 
     [GeneratedRegex(@"if \(isLegacyRecovery\)\s*\{[\s\S]+?await currentCache\.delete\(legacyRecoveryMarkerUrl\);\s*return false;\s*}", RegexOptions.CultureInvariant)]
     private static partial Regex LegacyRecoveryClientSafetyRegex();
-
-    [GeneratedRegex(@"const isNavigation = event\.request\.mode === 'navigate';[\s\S]+?if \(isNavigation\)\s*\{\s*await pruneUnusedAppCaches\(\);\s*}", RegexOptions.CultureInvariant)]
-    private static partial Regex NavigationCacheCleanupRegex();
 
     [GeneratedRegex(@"if \(registration\.waiting && navigator\.serviceWorker\.controller\)\s*\{\s*notifyUpdateAvailable\(\);\s*\}", RegexOptions.CultureInvariant)]
     private static partial Regex WaitingRegistrationNotificationRegex();

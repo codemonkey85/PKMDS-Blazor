@@ -36,7 +36,8 @@ try {
         const {interactions} = await import('./editor-interactions.mjs');
         await interactions(origin);
     } else {
-        await upgrade(origin, release, async () => { previous = false; });
+        const previousCache = release.cache.slice(0, -release.version.length) + 'previous';
+        await upgrade(origin, release, async () => { previous = false; }, previousCache);
         await fresh(origin, release);
     }
 } finally {

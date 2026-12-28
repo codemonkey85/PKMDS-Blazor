@@ -320,7 +320,11 @@ on one loopback origin. A generated Gen 7 save stays open with an edited money
 value while the candidate installs. The check applies the update via Reload,
 checks offline boot and the controller cache lease, and compares synthetic
 Bank and backup records. A separate fresh install runs for each browser.
-See the `release-probes` artifact for response metadata and failure screenshots.
+The second tab keeps the old lease across explicit reload. A request from it
+must leave the old cache intact. After closing that tab, the offline reload
+must retain just the current release and one document lease and retire the
+synthetic legacy sprite cache. See the `release-probes` artifact for storage
+snapshots, response metadata and failure screenshots.
 
 This exercises the client contract. It cannot validate live CDN propagation,
 a change between different binaries or iOS home-screen installation. For the
