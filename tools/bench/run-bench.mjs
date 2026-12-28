@@ -8,6 +8,7 @@ import { cpus, totalmem, platform, release, arch } from 'node:os';
 import { join, resolve, relative, isAbsolute, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { profileSlots } from './slots.mjs';
 import { profileBankUi } from './bank-ui.mjs';
 import { startBrowserMemoryTrace } from './browser-memory.mjs';
 
@@ -17,7 +18,7 @@ const repoRoot = resolve(__dirname, '..', '..');
 const args = parseArgs(process.argv.slice(2));
 const label = args.label;
 if (!label) {
-    console.error('usage: node run-bench.mjs --label <name> [--site <path>] [--output <path>] [--timeout <ms>] [--runs <count>] [--compression identity|br] [--suite hotpaths|application|bank|bank-ui|descriptions|crypto] [--memory-sampling-ms 100..5000]');
+    console.error('usage: node run-bench.mjs --label <name> [--site <path>] [--output <path>] [--timeout <ms>] [--runs <count>] [--compression identity|br] [--suite hotpaths|application|bank|bank-ui|slots|descriptions|crypto] [--memory-sampling-ms 100..5000]');
     process.exit(2);
 }
 const siteDir = resolve(args.site ?? join(repoRoot, 'release', 'wwwroot'));
@@ -35,7 +36,7 @@ if (!Number.isInteger(runs) || runs < 1 || runs > 100 || !Number.isFinite(benchT
     throw new Error('Expected runs=1..100, a positive timeout, and compression=identity|br.');
 }
 if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(label)) throw new Error('Label must be a filename-safe identifier.');
-if (!['hotpaths', 'application', 'bank', 'bank-ui', 'descriptions', 'crypto'].includes(suite)) throw new Error('Expected suite=hotpaths|application|bank|bank-ui|descriptions|crypto.');
+if (!['hotpaths', 'application', 'bank', 'bank-ui', 'slots', 'descriptions', 'crypto'].includes(suite)) throw new Error('Expected suite=hotpaths|application|bank|bank-ui|slots|descriptions|crypto.');
 
 await stat(siteDir).catch(() => {
     console.error(`Site directory not found: ${siteDir}`);
@@ -161,6 +162,7 @@ try {
             delete startup.BrowserMemory;
         }
         const report = await inFreshPage(async page => {
+            if (suite === 'slots') return profileSlots(page, baseUrl, benchTimeoutMs);
             if (suite === 'bank-ui') return profileBankUi(page, baseUrl, benchTimeoutMs);
             const navStart = performance.now();
             await page.goto(`${baseUrl}/bench?suite=${suite}`, { waitUntil: 'load', timeout: 60_000 });
@@ -223,7 +225,7 @@ async function inFreshPage(action) {
         if (memoryIntervalMs !== null) stopMemoryTrace = await startBrowserMemoryTrace(browser,
             outputPath.replace(/\.md$/i, '') + `.page-${++pageOrdinal}.${label}.${invocationId}.memory.trace.json`, memoryIntervalMs);
         const page = await context.newPage();
-        if (['application', 'bank', 'bank-ui', 'descriptions', 'crypto'].includes(suite)) {
+        if (['application', 'bank', 'bank-ui', 'slots', 'descriptions', 'crypto'].includes(suite)) {
             // Fresh nonpersistent context, a random loopback port, and an explicit
             // marker are all required before the opt-in Bank benchmark can run.
             await page.addInitScript(() => { globalThis.pkmdsBenchmarkIsolation = true; });

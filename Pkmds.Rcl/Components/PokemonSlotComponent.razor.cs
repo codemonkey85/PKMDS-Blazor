@@ -139,7 +139,7 @@ public partial class PokemonSlotComponent : IDisposable
             return;
         }
 
-        legalityStatus = LegalityUi.GetStatus(AppService.GetLegalityAnalysis(pokemon, isParty: IsPartySlot));
+        legalityStatus = AppService.GetSlotLegality(pokemon, BoxNumber, SlotNumber, IsPartySlot);
     }
 
     private string GetPokemonTitle() => Pokemon is { Species: > 0 }

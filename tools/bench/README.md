@@ -215,6 +215,24 @@ after observations; there is no clear-site-data operation.
 [Bank UTF-8 read observations and decision](../../docs/BANK_READ_PERFORMANCE.md)
 record the .NET 11 control/refactor comparison and remaining profiling gaps.
 
+## Slot display cost (#1476)
+
+Use `--suite slots` for matched Chromium runs with display reuse disabled
+and enabled. A fresh page with the isolation guard loads two populated boxes
+in a synthetic Scarlet save. The production storage component handles clicks
+and box navigation. The harness also applies a sprite change and an in-place
+slot edit through the same refresh service. Each measurement runs from a
+programmatic click through two animation frames. The viewports simulate
+desktop and mobile layout. They do not simulate mobile processors.
+
+The benchmark records actual fresh display analyses, managed allocations,
+and snapshot sizes. It measures the allocation for an equivalent copy of
+the current cache with the same capacity to estimate retained bookkeeping
+and array overhead. It shares the trainer string and save reference and
+excludes unused growth buffers. A separate measurement records allocations
+during 100 repeated hits on an already materialized Pokémon. Only the slot
+display and box button use this cache. Full reports and edits bypass it.
+
 ## Description and browser-memory profiling
 
 ```powershell

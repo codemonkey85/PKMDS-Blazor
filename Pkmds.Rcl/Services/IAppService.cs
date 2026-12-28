@@ -385,6 +385,9 @@ public interface IAppService
     /// <returns>A <see cref="LegalityAnalysis" /> result.</returns>
     LegalityAnalysis GetLegalityAnalysis(PKM pkm, bool isParty = false);
 
+    /// <summary>Display only. Reports and edits always use a fresh analysis.</summary>
+    LegalityStatus GetSlotLegality(PKM pokemon, int? box, int slot, bool isParty = false);
+
     /// <summary>
     /// Sweeps all party and box slots and returns every Pokémon that satisfies
     /// every non-null criterion in <paramref name="filter" />.

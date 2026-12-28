@@ -66,7 +66,16 @@ internal class TestAppState : IAppState
 {
     public string CurrentLanguage { get; set; } = "en";
     public int CurrentLanguageId => 2;
-    public SaveFile? SaveFile { get; set; }
+    public SlotLegalityCache? SlotLegality { get; private set; }
+    public SaveFile? SaveFile
+    {
+        get;
+        set
+        {
+            field = value;
+            SlotLegality = value is null ? null : new(value);
+        }
+    }
     public BoxEdit? BoxEdit => null;
     public PKM? CopiedPokemon { get; set; }
     public int? SelectedBoxNumber { get; set; }

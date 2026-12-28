@@ -1,0 +1,115 @@
+@page "/bench/slots"
+@layout MinimalLayout
+@implements IDisposable
+
+@if (error is not null)
+{
+    <pre id="bench-error">@error</pre>
+}
+else if (fixture is not null)
+{
+    <button id="open" @onclick="() => opened = true">Open</button>
+    <button id="style" @onclick="ChangeStyle">Change sprites</button>
+    <button id="edit" @onclick="Edit">Edit slot</button>
+    <button id="sample" @onclick="Sample">Sample</button>
+    <output id="metrics">@sample</output>
+    <button id="memory" @onclick="MeasureMemory">Measure cache</button>
+    <output id="footprint">@memory</output>
+    @if (opened)
+    {
+        <PokemonStorageComponent/>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery]
+    public bool Uncached { get; set; }
+
+    private SaveFile? fixture;
+    private bool opened;
+    private string? error;
+    private string? sample;
+    private string? memory;
+    private SpriteStyle originalStyle;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var bridge = await JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/benchmark.js");
+            await bridge.InvokeVoidAsync("requireIsolatedContext");
+            if (AppState.SaveFile is not null)
+            {
+                throw new InvalidOperationException("Slot benchmarks require an empty editor.");
+            }
+
+            originalStyle = AppState.SpriteStyle;
+            fixture = BlankSaveFile.Get(GameVersion.SL, "BENCH");
+            var rows = ApplicationBenchmarkFixtures.CreatePokemon(60);
+            for (var i = 0; i < rows.Length; i++)
+            {
+                fixture.SetBoxSlotAtIndex(rows[i], i);
+            }
+            fixture.CurrentBox = 0;
+            ParseSettings.InitFromSaveFileData(fixture);
+            AppState.SaveFile = fixture;
+            AppState.SlotLegality!.Enabled = !Uncached;
+            Sample();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        StateHasChanged();
+    }
+
+    private void Sample()
+    {
+        var cache = AppState.SlotLegality!;
+        sample = $"{cache.Analyses},{cache.Count},{cache.SnapshotBytes},{GC.GetTotalAllocatedBytes(true)},{AppState.BoxEdit!.CurrentBox},{AppState.SelectedBoxSlotNumber}";
+    }
+
+    private void MeasureMemory()
+    {
+        var cache = AppState.SlotLegality!;
+        var pokemon = fixture!.GetBoxSlotAtIndex(0, 0);
+        _ = cache.MeasureCopyBytes();
+        var before = GC.GetTotalAllocatedBytes(true);
+        for (var i = 0; i < 100; i++)
+        {
+            AppService.GetSlotLegality(pokemon, 0, 0);
+        }
+        var allocated = GC.GetTotalAllocatedBytes(true) - before;
+        memory = $"{cache.MeasureCopyBytes()},{allocated}";
+    }
+
+    private void ChangeStyle()
+    {
+        AppState.SpriteStyle = AppState.SpriteStyle == SpriteStyle.Home ? SpriteStyle.Game : SpriteStyle.Home;
+        RefreshService.Refresh();
+    }
+
+    private void Edit()
+    {
+        var pokemon = fixture!.GetBoxSlotAtIndex(0, 0);
+        pokemon.EXP += 100;
+        fixture.SetBoxSlotAtIndex(pokemon, 0, 0);
+        RefreshService.RefreshBoxState();
+    }
+
+    public void Dispose()
+    {
+        if (fixture is not null && ReferenceEquals(AppState.SaveFile, fixture))
+        {
+            AppState.SpriteStyle = originalStyle;
+            AppService.EditFormPokemon = null;
+            AppState.SaveFile = null;
+            ParseSettings.ClearActiveTrainer();
+        }
+    }
+}
