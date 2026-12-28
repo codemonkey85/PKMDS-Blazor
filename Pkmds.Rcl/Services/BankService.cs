@@ -2,6 +2,8 @@ namespace Pkmds.Rcl.Services;
 
 public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
 {
+    private static readonly HashSet<string> SupportedFormats = new(EntityFileExtension.GetExtensionsAll(), StringComparer.OrdinalIgnoreCase);
+
     private IJSObjectReference? module;
 
     public async ValueTask DisposeAsync()
@@ -75,61 +77,38 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
         }
     }
 
-    public async Task<IReadOnlyList<BankEntry>> GetAllAsync()
+    public async Task<BankReadResult> GetAllAsync()
     {
         await GetModuleAsync();
         if (module is null)
         {
-            return [];
+            return new([], []);
         }
 
-        // exportAll already returns the complete JSON as UTF-8 Uint8Array. Blazor's
-        // byte[] interop avoids marshaling that document as an escaped JSON string
-        // and allocating a second UTF-16 copy before source-gen deserialization.
-        // This is the same read-only IndexedDB query and persisted format.
-        RawEntry[] raw;
+        byte[] rawUtf8;
         try
         {
-            var rawUtf8 = await module.InvokeAsync<byte[]>("exportAll");
-            if (rawUtf8.Length == 0)
-            {
-                return [];
-            }
-            raw = JsonSerializer.Deserialize(rawUtf8, BankJsonContext.Default.RawEntryArray) ?? [];
+            // Use the raw UTF-8 export to avoid an extra UTF-16 copy across JS interop.
+            rawUtf8 = await module.InvokeAsync<byte[]>("exportAll");
         }
         catch (JSException ex) when (ex.Message.Contains("is not a function", StringComparison.OrdinalIgnoreCase))
         {
-            raw = await ReadLegacyEntriesAsync(module);
+            rawUtf8 = await ReadLegacyEntriesAsync(module);
         }
 
-        if (raw.Length == 0)
-        {
-            return [];
-        }
-
+        var raw = DeserializeEntries(rawUtf8);
         var results = new List<BankEntry>(raw.Length);
-        var invalidIds = new List<long>();
-
-        foreach (var r in raw)
+        var unreadableIds = new List<long>();
+        foreach (var row in raw)
         {
-            byte[] bytes;
-            try
+            if (row is null)
             {
-                bytes = Convert.FromBase64String(r.BytesBase64);
-            }
-            catch (FormatException)
-            {
-                // Record contains invalid base64 data — schedule it for deletion so it
-                // doesn't prevent the rest of the bank from loading.
-                invalidIds.Add(r.Id);
-                continue;
+                throw new JsonException("Bank record missing its ID.");
             }
 
-            if (!FileUtil.TryGetPKM(bytes, out var pkm, r.Meta.Ext))
+            if (ReadPokemon(row) is not { } pkm)
             {
-                // Record is corrupt or uses an unsupported format — schedule it for
-                // deletion so it doesn't accumulate as an undeletable ghost entry.
-                invalidIds.Add(r.Id);
+                unreadableIds.Add(row.Id);
                 continue;
             }
 
@@ -137,50 +116,99 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
                 ? GameInfo.Strings.Species[pkm.Species]
                 : string.Empty;
 
-            if (!DateTimeOffset.TryParse(r.AddedAt, CultureInfo.InvariantCulture, out var addedAt))
+            if (!DateTimeOffset.TryParse(row.AddedAt, CultureInfo.InvariantCulture, out var addedAt))
             {
                 addedAt = DateTimeOffset.UtcNow;
             }
 
             results.Add(new BankEntry
             {
-                Id = r.Id,
+                Id = row.Id,
                 Pokemon = pkm,
-                SpeciesName = string.IsNullOrEmpty(speciesName)
-                    ? "Unknown"
-                    : speciesName,
-                Tag = r.Meta.Tag,
-                SourceSave = r.Meta.SourceSave,
+                SpeciesName = string.IsNullOrEmpty(speciesName) ? "Unknown" : speciesName,
+                Tag = row.Meta.Tag,
+                SourceSave = row.Meta.SourceSave,
                 AddedAt = addedAt
             });
         }
 
-        // Proactively clean up any records that could not be rehydrated.
-        foreach (var id in invalidIds)
-        {
-            await DeleteAsync(id);
-        }
-
-        return results;
+        return new(results, unreadableIds);
     }
 
-    private static async Task<RawEntry[]> ReadLegacyEntriesAsync(IJSObjectReference bankModule)
+    private static PKM? ReadPokemon(RawEntry row)
+    {
+        // Missing or unknown format hints can make PKHeX guess between same-sized formats.
+        if (string.IsNullOrWhiteSpace(row.Meta?.Ext) || !SupportedFormats.Contains(row.Meta.Ext.TrimStart('.')) ||
+            string.IsNullOrWhiteSpace(row.BytesBase64))
+        {
+            return null;
+        }
+
+        try
+        {
+            var bytes = Convert.FromBase64String(row.BytesBase64);
+            return FileUtil.TryGetPKM(bytes, out var pkm, row.Meta.Ext) ? pkm : null;
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+        {
+            // Isolate decoding and parser failures to this row. A newer parser may recover it.
+            return null;
+        }
+    }
+
+    private static RawEntry[] DeserializeEntries(byte[] utf8)
+    {
+        if (utf8.Length == 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(utf8, BankJsonContext.Default.RawEntryArray) ?? [];
+        }
+        catch (JsonException)
+        {
+            // Only pay for a DOM when an individual field has an incompatible JSON type.
+            // Malformed documents and failures without a recoverable ID still propagate.
+            using var document = JsonDocument.Parse(utf8);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                throw;
+            }
+
+            var entries = new List<RawEntry>();
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                try
+                {
+                    entries.Add(item.Deserialize(BankJsonContext.Default.RawEntry) ?? throw new JsonException());
+                }
+                catch (JsonException) when (item.ValueKind == JsonValueKind.Object &&
+                                            item.TryGetProperty("id", out var key) &&
+                                            key.ValueKind == JsonValueKind.Number && key.TryGetInt64(out var id))
+                {
+                    entries.Add(new RawEntry { Id = id });
+                }
+            }
+
+            return [.. entries];
+        }
+    }
+
+    private static async Task<byte[]> ReadLegacyEntriesAsync(IJSObjectReference bankModule)
     {
         // Preserve both older read contracts during service-worker rollouts.
-        // Only missing exports trigger fallback; storage/JSON failures propagate.
+        // Only missing exports trigger fallback. Storage and JSON failures propagate.
         try
         {
             var json = await bankModule.InvokeAsync<string>("getAllPokemonJson");
-            return string.IsNullOrEmpty(json)
-                ? []
-                : JsonSerializer.Deserialize(json, BankJsonContext.Default.RawEntryArray) ?? [];
+            return string.IsNullOrEmpty(json) ? [] : Encoding.UTF8.GetBytes(json);
         }
         catch (JSException ex) when (ex.Message.Contains("is not a function", StringComparison.OrdinalIgnoreCase))
         {
             var element = await bankModule.InvokeAsync<JsonElement>("getAllPokemon");
-            return element.ValueKind == JsonValueKind.Array
-                ? element.Deserialize(BankJsonContext.Default.RawEntryArray) ?? []
-                : [];
+            return element.ValueKind == JsonValueKind.Array ? Encoding.UTF8.GetBytes(element.GetRawText()) : [];
         }
     }
 
@@ -231,7 +259,7 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
 
     public async Task<bool> IsDuplicateAsync(PKM pkm)
     {
-        var all = await GetAllAsync();
+        var all = (await GetAllAsync()).Entries;
         var candidateBytes = new byte[pkm.SIZE_STORED];
         pkm.WriteDecryptedDataStored(candidateBytes);
         return all.Any(entry =>
@@ -245,7 +273,7 @@ public partial class BankService(IJSRuntime js) : IBankService, IAsyncDisposable
     public async Task<(IReadOnlyList<PKM> Unique, IReadOnlyList<PKM> Duplicates)> PartitionDuplicatesAsync(
         IEnumerable<PKM> candidates)
     {
-        var all = await GetAllAsync();
+        var all = (await GetAllAsync()).Entries;
 
         // Build a hash set of existing entries' stored data (base64) for O(1) lookup.
         var existingHashes = all

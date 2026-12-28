@@ -293,7 +293,8 @@
         "Components/Dialogs/BankExportDialog.razor"
       ],
       "notes": [
-        "The Bank lives in this browser. Keep a copy of the JSON export outside it."
+        "The Bank lives in this browser. Keep a copy of the JSON export outside it.",
+        "Export All includes unreadable entries. The Bank lists their IDs so you can find them in the JSON backup. Individual Pokémon files include only readable entries."
       ]
     },
     {

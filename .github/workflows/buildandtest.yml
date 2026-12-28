@@ -72,6 +72,9 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      - name: Verify Bank backup recovery in Chromium
+        run: node --test tools/bench/bank-recovery.test.mjs
+
       - name: Verify published description loading in Chromium
         run: node tools/bench/run-bench.mjs --label ci-descriptions --site release/wwwroot --suite descriptions --runs 1 --compression br --output measurements/ci-descriptions.md
 

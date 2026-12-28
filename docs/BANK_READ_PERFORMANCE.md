@@ -7,6 +7,17 @@ Blazor's byte-array interop and source-generated deserializer consume it directl
 The previous path marshaled the full document as an escaped JSON string and
 deserialized the resulting managed string.
 
+## Current recovery behavior (#1478)
+
+Reading the Bank and checking for duplicates leave unreadable entries in IndexedDB.
+The Bank shows their IDs and keeps **Export All** available even if no Pokémon can
+be displayed. Use that JSON backup to preserve the original records. Individual
+Pokémon exports require readable data. Importing the JSON adds records with new
+IDs and preserves the existing collection. Restoring a record does not guarantee
+that the installed PKHeX version can interpret it.
+
+The benchmark below predates this change.
+
 ## Decision and compatibility
 
 Adopt the byte-array read. The matched Mono WASM observations show less managed

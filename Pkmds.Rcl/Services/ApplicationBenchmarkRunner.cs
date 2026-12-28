@@ -159,7 +159,7 @@ public sealed class ApplicationBenchmarkRunner(HttpClient http, IJSRuntime js)
         fixtures["bank-json-sha256"] = await bridge.InvokeAsync<string>("fingerprint", importBytes);
         fixtures["bank-json-bytes"] = importBytes.Length.ToString(CultureInfo.InvariantCulture);
         await using var bank = new BankService(js);
-        if ((await bank.GetAllAsync()).Count != 0)
+        if ((await bank.GetAllAsync()).TotalCount != 0)
         {
             throw new InvalidOperationException("Benchmark Bank must start empty.");
         }
@@ -183,7 +183,7 @@ public sealed class ApplicationBenchmarkRunner(HttpClient http, IJSRuntime js)
         IReadOnlyList<BankEntry> readEntries = [];
         results.Add(await measure.RunAsync("bank-read", config.Iterations, expectedCount, async () =>
         {
-            readEntries = await bank.GetAllAsync();
+            readEntries = (await bank.GetAllAsync()).Entries;
         }, () =>
         {
             VerifyBankEntries(readEntries, expectedBytes, expectedCount, importedStart);
@@ -306,7 +306,7 @@ public sealed class ApplicationBenchmarkRunner(HttpClient http, IJSRuntime js)
     }
 
     private static async Task VerifyBankAsync(BankService bank, byte[][] bytes, int count, int importedStart) =>
-        VerifyBankEntries(await bank.GetAllAsync(), bytes, count, importedStart);
+        VerifyBankEntries((await bank.GetAllAsync()).Entries, bytes, count, importedStart);
 
     internal static void VerifyBankEntries(IReadOnlyList<BankEntry> entries, byte[][] bytes, int count, int importedStart)
     {
