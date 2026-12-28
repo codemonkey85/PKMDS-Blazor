@@ -4,7 +4,9 @@ public partial class BankService
 {
     private const int BatchSize = 200;
 
-    public async Task<BankIndex> GetIndexAsync()
+    public Task<BankIndex> GetIndexAsync() => ReadIndexAsync(retryIfEmptied: true);
+
+    private async Task<BankIndex> ReadIndexAsync(bool retryIfEmptied)
     {
         await GetModuleAsync();
         byte[] bytes;
@@ -75,7 +77,20 @@ public partial class BankService
             }
         }
 
-        return new(rebuild.Length == 0 ? rows : rows.Where(x => !x.NeedsRepair).ToArray(), unreadable)
+        var readable = rebuild.Length == 0 ? rows : rows.Where(x => !x.NeedsRepair).ToArray();
+        if (rows.Length > 0 && readable.Length == 0 && unreadable.Count == 0)
+        {
+            // Every row disappeared during repair. Only a fresh index can
+            // confirm an empty Bank. Repeated churn leaves raw backup enabled.
+            if (!retryIfEmptied)
+            {
+                throw new JsonException("Bank changed during both index reads.");
+            }
+
+            return await ReadIndexAsync(retryIfEmptied: false);
+        }
+
+        return new(readable, unreadable)
         {
             Rebuilt = rebuild.Length,
             SummaryBytes = bytes.Length,

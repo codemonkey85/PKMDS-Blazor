@@ -243,8 +243,10 @@ public class BankServiceTests
         module.Invocations.Should().NotContain(call => call.Identifier == "deletePokemon");
     }
 
-    [Fact]
-    public async Task BankTab_DeletingLastKnownRowRechecksTheIndexBeforeDisablingBackup()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BankTab_DeletingLastKnownRowRechecksTheIndexBeforeDisablingBackup(bool duringRepair)
     {
         var state = new TestAppState();
         var refresh = new TestRefreshService();
@@ -260,7 +262,7 @@ public class BankServiceTests
             var index = i;
             var pokemon = rows[i];
             var summary = new BankSummary(i + 1, pokemon.Species, pokemon.Nickname, pokemon.IsShiny,
-                pokemon.Extension, null, null, null);
+                pokemon.Extension, null, null, null, NeedsRepair: duringRepair && i == 0);
             module.Setup<byte[]>("readSummaries", _ => replaced == (index == 1)).SetResult(
                 JsonSerializer.SerializeToUtf8Bytes(new BankService.IndexResponse(1, [summary]),
                     BankService.BankJsonContext.Default.IndexResponse));
@@ -271,17 +273,26 @@ public class BankServiceTests
                 BytesBase64 = Convert.ToBase64String(GetStoredData(pokemon))
             };
             module.Setup<byte[]>("readByIds", call => ((long[])call.Arguments[0]!)[0] == record.Id &&
-                call.Arguments[1] is true && replaced == (index == 1)).SetResult(
+                call.Arguments[1] is true && (!duringRepair || index == 1) && replaced == (index == 1)).SetResult(
                 JsonSerializer.SerializeToUtf8Bytes([record], BankService.BankJsonContext.Default.RawEntryArray));
         }
 
-        module.Setup<byte[]>("readByIds", call => replaced && ((long[])call.Arguments[0]!)[0] == 1)
-            .SetResult("[null]"u8.ToArray());
+        var deleted = module.Setup<byte[]>("readByIds", call => (duringRepair || replaced) &&
+            ((long[])call.Arguments[0]!)[0] == 1 && call.Arguments[1] is true);
         var cut = context.Render<PokemonBankTab>();
-        cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0000");
+        if (!duringRepair)
+        {
+            cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0000");
+        }
+
         replaced = true;
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export .pk* Files").ClickAsync(new());
-        cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0001");
+        deleted.SetResult("[null]"u8.ToArray());
+        if (!duringRepair)
+        {
+            await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export .pk* Files").ClickAsync(new());
+        }
+
+        cut.WaitForAssertion(() => cut.Find(".bank-card-nickname").TextContent.Should().Contain("BENCH0001"));
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Export All").HasAttribute("disabled").Should().BeFalse();
     }
 
