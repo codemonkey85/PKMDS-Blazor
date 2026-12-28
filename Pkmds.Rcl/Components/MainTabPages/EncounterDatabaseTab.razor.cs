@@ -140,6 +140,7 @@ public partial class EncounterDatabaseTab : RefreshAwareComponent
         // and any other normalization done in the setter are persisted to the save file.
         var editedPkm = AppService.EditFormPokemon ?? pkm;
         AppService.SavePokemon(editedPkm);
+        RefreshService.RefreshSelection();
 
         // Warn if legality analysis reports issues — the PKM is still placed so the
         // user can inspect and fix it in the editor.
