@@ -3,7 +3,7 @@ namespace Pkmds.Tests;
 public class PokeApiSpriteUrlsTests
 {
     private const string VersionsBaseUrl =
-        "https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/pokemon/versions/";
+        "https://sprites.pkmds.app/collections/b304df54e955254c817e2a79646ca3e40b33e76c/pokemon/versions/";
 
     [Theory]
     [InlineData(false)]

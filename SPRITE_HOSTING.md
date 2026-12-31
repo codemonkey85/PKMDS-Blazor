@@ -11,30 +11,36 @@ preview also follows the selected style, with the bundled form icon as a fallbac
 ## Collection and provenance
 
 The [collection manifest](tools/data/sprite-collection.json) pins
-`codemonkey85/sprites` revision `a7a3d62bb80a654ab5e01b488659929af0077c31`.
-It records 30,277 images, 12,602,378,781 bytes (11.74 GiB), with each object key,
+`codemonkey85/sprites` revision `b304df54e955254c817e2a79646ca3e40b33e76c`.
+It records 28,645 images, 12,599,554,180 bytes (11.73 GiB), with each object key,
 content type, byte count, SHA-256 and MD5 checksum. It includes HOME and all 21
 mapped game directory/format pairs and their available front sprite variants:
-female, shiny, shiny/female and transparent. Files are copied without conversion.
+female, shiny, shiny/female and transparent. Black/White uses the [Gen V path
+allowlist](tools/sprites/README.md). Files are copied without conversion.
 Back sprites and unused formats are excluded. The image copyright remains with
 The Pokémon Company; see the source repository's `LICENCE.txt` and contributors.
 
 Bucket: `pkmds-sprites-test`. Collection root:
 
 ```text
-https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/pokemon/
+https://sprites.pkmds.app/collections/b304df54e955254c817e2a79646ca3e40b33e76c/pokemon/
 ```
 
 Upstream `sprites/pokemon/` maps to `collections/<revision>/pokemon/`.
-Publication status and verification evidence are recorded in PR #1361. A generated
-manifest alone does not prove publication: the publisher uploads the public
+The original rollout is documented in PR #1361. The publisher uploads the public
 `collections/<revision>/manifest.json` only after all images pass verification.
 
-The collection was published on November 10, 2026. All 30,277 image MD5s and byte
-counts matched, and 80 representative public downloads passed SHA-256, MIME, CORS
-and immutable-header checks from the UAT origin. The [public manifest](https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/manifest.json)
+This revision updates 604 Red/Blue and Yellow sprites and omits 1,632 unused
+Black/White files. The [previous collection](https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/manifest.json)
+remains available for rollback. Revert the Gen I slot sizing with the URL change
+when rolling back to its 96px transparent canvases.
+
+On December 31, 2026, all 28,645 object sizes and MD5 checksums matched.
+All 80 sample downloads with the `https://pkmds.app` origin passed the SHA-256,
+MIME type, CORS and immutable cache header checks.
+The [public manifest](https://sprites.pkmds.app/collections/b304df54e955254c817e2a79646ca3e40b33e76c/manifest.json)
 matches the committed file (SHA-256
-`7de228b3c63c005f3a8f52ceae8b728d01dd9a6c33a6030b1dbd32bd31d535dc`).
+`79af628183a3a482e17161bf189ef870630a2d24ab541fe4d4b367aaee8b34a3`).
 
 ## Reproduce, upload and verify
 
@@ -52,8 +58,12 @@ Super Slurper migrates existing cloud buckets; our source files are local.
    node tools/sprites/publish.mjs manifest --source C:/Code/sprites
    ```
 
-3. In R2's **Manage API Tokens**, create S3 credentials with **Object Read & Write**,
-   scoped to `pkmds-sprites-test`. Prefer a short expiration for a one-time upload.
+3. Open [R2 Object Storage](https://dash.cloudflare.com/?to=/:account/r2/overview)
+   and select **Manage API Tokens** under **Account Details**. For a one-time
+   upload, choose **Create User API token**, **Object Read & Write**, and
+   **Apply to specific buckets only**. Select `pkmds-sprites-test` and a short
+   TTL. Keep the confirmation page open while configuring the S3 **Access Key ID**
+   and **Secret Access Key**. The secret is shown only once.
    Configure an rclone remote named `pkmdssprites`: provider `Cloudflare`, region
    `auto`, `no_check_bucket = true`, endpoint
    `https://5a09f006ed56baba01325764d8215ca7.r2.cloudflarestorage.com`.
@@ -153,7 +163,7 @@ publication blocks the deployment.
 
 Bundled sprites are cached lazily in the app version cache. Viewed hosted sprites
 work offline; unseen images can only use bundled art that was already cached.
-Installation does not download 11.74 GiB. “Clear Sprite Cache” currently clears
+Installation does not download the full collection. “Clear Sprite Cache” currently clears
 only in-memory loaded state, not HTTP or service worker caches.
 
 ## UAT and rollout

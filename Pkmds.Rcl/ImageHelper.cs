@@ -60,12 +60,12 @@ public static partial class ImageHelper
             return string.Empty;
         }
 
-        // Gen I/II canvases fill the slot. Later sets use their own fit rules.
         return version switch
         {
             GameVersion.RD or GameVersion.GN or GameVersion.BU
-                or GameVersion.RB or GameVersion.RBY or GameVersion.YW
-                or GameVersion.GD or GameVersion.GS or GameVersion.SI or GameVersion.C
+                or GameVersion.RB or GameVersion.RBY or GameVersion.YW or GameVersion.Gen1
+                => "pkm-sprite-hires--gen1",
+            GameVersion.GD or GameVersion.GS or GameVersion.SI or GameVersion.C
                 => "pkm-sprite-hires--lg",
             GameVersion.X or GameVersion.Y or GameVersion.XY or GameVersion.Gen6
                 or GameVersion.OR or GameVersion.AS or GameVersion.ORAS or GameVersion.ORASDEMO

@@ -50,7 +50,7 @@ const cacheLeaseName = 'pkmds-client-cache-leases-v1';
 const cacheLeasePathPrefix = '/__pkmds-client-cache-lease__/';
 const spriteCacheName = 'pkmds-sprites-v2';
 // Keep in sync with SpriteSource.PokemonBaseUrl. Cache only this collection.
-const spritePathPrefix = 'https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/pokemon/';
+const spritePathPrefix = 'https://sprites.pkmds.app/collections/b304df54e955254c817e2a79646ca3e40b33e76c/pokemon/';
 const maxSpriteCacheEntries = 512;
 const maxSpriteCacheBytes = 128 * 1024 * 1024;
 let spriteCacheMaintenance = Promise.resolve();
