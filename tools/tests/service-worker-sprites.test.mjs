@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../Pkmds.Web/wwwroot/service-worker.published.js', import.meta.url), 'utf8');
-const root = 'https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/pokemon/';
+const root = 'https://sprites.pkmds.app/collections/b304df54e955254c817e2a79646ca3e40b33e76c/pokemon/';
 const image = () => new Response('sprite', {headers: {'Content-Type': 'image/webp'}});
 
 function worker({network = async () => image(), failOpen = false, failWrite = false, failDelete = false, stores = new Map()} = {}) {

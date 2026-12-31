@@ -104,7 +104,10 @@ public class SpriteLoadingTests
     [InlineData(GameVersion.US, "pkm-sprite-hires--md")]
     [InlineData(GameVersion.USUM, "pkm-sprite-hires--md")]
     [InlineData(GameVersion.GG, "pkm-sprite-hires--md")]
-    [InlineData(GameVersion.BU, "pkm-sprite-hires--lg")]
+    [InlineData(GameVersion.BU, "pkm-sprite-hires--gen1")]
+    [InlineData(GameVersion.RB, "pkm-sprite-hires--gen1")]
+    [InlineData(GameVersion.YW, "pkm-sprite-hires--gen1")]
+    [InlineData(GameVersion.Gen1, "pkm-sprite-hires--gen1")]
     [InlineData(GameVersion.C, "pkm-sprite-hires--lg")]
     public async Task TradeSpriteScaleFollowsOwningGameAndResetsForHome(GameVersion ownerVersion, string sizeClass)
     {
@@ -126,7 +129,8 @@ public class SpriteLoadingTests
 
         state.SpriteStyle = SpriteStyle.Home;
         cut.Render(p => p.Add(c => c.OwnerVersion, ownerVersion));
-        cut.Find("img.pkm-sprite-hires").ClassList.Should().NotContain("pkm-sprite-hires--gen6")
+        cut.Find("img.pkm-sprite-hires").ClassList.Should().NotContain("pkm-sprite-hires--gen1")
+            .And.NotContain("pkm-sprite-hires--gen6")
             .And.NotContain("pkm-sprite-hires--md")
             .And.NotContain("pkm-sprite-hires--lg");
     }

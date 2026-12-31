@@ -10,7 +10,7 @@ public static class SpriteSource
 {
     /// <summary>Base URL for the hosted Pokemon sprite collection.</summary>
     public const string PokemonBaseUrl =
-        "https://sprites.pkmds.app/collections/a7a3d62bb80a654ab5e01b488659929af0077c31/pokemon/";
+        "https://sprites.pkmds.app/collections/b304df54e955254c817e2a79646ca3e40b33e76c/pokemon/";
 
     /// <summary>Base URL for HOME artwork.</summary>
     public const string HomeBaseUrl = PokemonBaseUrl + "other/home/";

@@ -8,4 +8,4 @@ If the Gen V roster check or filename mapping changes, regenerate the shared all
 dotnet run tools/sprites/generate-gen5-sprite-paths.cs
 ```
 
-CI checks that `tools/data/gen5-sprite-paths.txt` matches the generator. Regenerating the allowlist does not change the deployed sprite collection. The next collection manifest will omit unused Black/White files. Keep the old collection intact for rollback.
+CI checks that `tools/data/gen5-sprite-paths.txt` matches the generator. Regenerating the allowlist does not change the deployed sprite collection. The publisher omits unused Black/White files when generating a new manifest. Keep the old collection intact for rollback.
